@@ -1,0 +1,14 @@
+# Previews, logs and state contain code, diffs and paths of the watched repositories
+/out/
+/logs/
+/run/
+/state/
+/state-backup/
+
+# Local configuration and project data
+/config.json
+/flows.json
+/tickets.json
+
+*.tmp
+*.bak

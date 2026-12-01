@@ -1,2 +1,83 @@
 # NotionNiceNoter
-Automatic conceptual work diary for developers: PowerShell scripts watch your Git repos and IntelliJ projects, then a headless Claude Code agent writes what changed, how each flow works and where it is deployed to Notion, following a Markdown template.
+
+Automatic conceptual work diary for developers. PowerShell scripts watch your Git repositories and IntelliJ projects; a headless Claude Code agent then writes to Notion what changed, how each flow works and where it is deployed.
+
+The notes explain behaviour and reasons. They are not changelogs.
+
+## How it works
+
+```
+Task Scheduler (Mon-Fri, hourly 9-18) ─┐
+                                       ├─> Invoke-Annota.ps1 ─> claude -p /annota ─> Notion
+IntelliJ project closed or replaced ───┘
+```
+
+1. A run fetches the repository and compares it with the last saved state. Nothing new: it stops without calling Claude.
+2. Otherwise it collects commits, diffs, source, the flow's deployment status and the Claude Code sessions (used only to understand the reasons, never copied into the notes).
+3. The `annota` skill updates Notion following `template.md`, then reads the pages back.
+4. The state advances only if the skill ends with `ANNOTA_OK`. A failed run is retried at the next one.
+
+Notion structure: parent page > one page per module > one page per flow.
+
+## What gets noted
+
+| Source | Noted |
+|---|---|
+| `dev`, `preprod`, `release` | Only your commits |
+| Branches you work on | All commits (colleagues' work only updates how the flow works) and, on project close, uncommitted work |
+| `main`, `master`, untouched branches | Nothing |
+| Shared library | Only your commits |
+
+Flow names come from the code: `@LogFlow(flowId)` (AKS) and `@FunctionName` (Azure Functions). Image versions and addresses come from the overlays of a FluxCD repository, which is only read. Changes to tickets, status or overlays update existing pages even without commits.
+
+## Requirements
+
+- Windows, Windows PowerShell 5.1, Git
+- Claude Code in `~\.local\bin\claude.exe`, logged in, with the Notion connector
+- IntelliJ IDEA for the close trigger
+
+## Setup
+
+```powershell
+git clone https://github.com/Rullodf/NotionNiceNoter.git "$env:USERPROFILE\.claude\annota"
+cd "$env:USERPROFILE\.claude\annota"
+powershell -ExecutionPolicy Bypass -File .\Setup.ps1
+```
+
+The guided setup checks the requirements, writes `config.json`, installs the skill and registers the scheduled tasks. No admin rights needed. Start in preview mode, and run it again whenever you want to change something.
+
+| `config.json` key | Meaning |
+|---|---|
+| `dryRun` | `true` writes previews to `out\` instead of calling Claude |
+| `root`, `modulePattern` | Where the repositories are and how their folders are named |
+| `libPath` | Shared library repository |
+| `model`, `skill` | Claude model and skill name |
+| `notionParentPage` | ID of the Notion parent page |
+| `fluxPath`, `fluxRef`, `fluxOverlays` | FluxCD repository, ref to read, overlays per stage |
+| `jiraBrowseUrl` | Prefix of the ticket links |
+| `sharedBranches`, `ignoredBranches` | Branches per stage, branches to skip |
+| `pollSeconds`, `missesBeforeClose` | IntelliJ window polling |
+| `claudeTimeoutSeconds` | Maximum duration of a Claude call |
+| `maxDiffChars`, `maxSourceChars`, `maxTranscriptChars` | Limits on the data sent |
+
+## Usage
+
+```powershell
+# Preview one repository: writes to out\, does not call Claude
+.\Invoke-Annota.ps1 -RepoPath <repo> -DryRun
+
+# Link Jira tickets to a flow
+.\Set-Ticket.ps1 -Module <api-*> -Flow <flow> -Ticket ABC-123,ABC-124
+
+# Run the tests (throwaway repositories, no Claude calls)
+.\tests\Run-Tests.ps1
+
+# Remove the scheduled tasks
+.\Uninstall-Annota.ps1
+```
+
+To change the pages, edit `template.md`: it is read at every run. Pages that already exist need a migration when sections are renamed or removed.
+
+## Privacy
+
+Commits, diffs, source and sessions are sent to Claude, and the notes to Notion. Only the FluxCD values are filtered for credentials; diffs and source are not. `out\` may contain code and secrets: it is ignored by Git, never commit it.
