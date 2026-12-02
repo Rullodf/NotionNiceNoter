@@ -25,7 +25,8 @@ class InstallTest(unittest.TestCase):
         T = self.T = tempdir(self)
         self.base = T / "annota"
         shutil.copytree(REPO / "annota", self.base / "annota", ignore=shutil.ignore_patterns("__pycache__"))
-        (self.base / "annota" / "tasks.py").write_text("def register(base=None):\n    raise RuntimeError('not in the sandbox')\n", encoding="ascii")
+        with open(self.base / "annota" / "tasks.py", "a", encoding="ascii") as f:
+            f.write("\n\ndef register(base=None):\n    raise RuntimeError('not in the sandbox')\n")
         for f in ("install.py", "uninstall.py", "annota_run.py", "template.md"):
             shutil.copy(REPO / f, self.base)
         (self.base / "skill").mkdir()

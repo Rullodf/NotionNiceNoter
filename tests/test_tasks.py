@@ -39,6 +39,29 @@ class TasksTest(unittest.TestCase):
         # uninstall.py recognizes its own tasks by the folder in the definition.
         self.assertIn(str(BASE).lower(), tasks.watcher_xml("me", BASE, PY).lower())
 
+    def test_stop_watcher(self):
+        """Only the watcher of this folder is stopped, whatever started it."""
+        import subprocess
+        import sys
+        from tests.helpers import tempdir
+        tmp = tempdir(self)
+        mine, other = tmp / "mine", tmp / "other"
+        procs = []
+        for folder in (mine, other):
+            folder.mkdir()
+            (folder / "annota_watch.py").write_text("import time\ntime.sleep(60)\n", encoding="ascii")
+            procs.append(subprocess.Popen([sys.executable, str(folder / "annota_watch.py")]))
+        try:
+            import time
+            time.sleep(1)
+            self.assertEqual(tasks.stop_watcher(mine), [str(procs[0].pid)])
+            self.assertIsNotNone(procs[0].wait(10))
+            self.assertIsNone(procs[1].poll())
+        finally:
+            for p in procs:
+                p.kill()
+                p.wait()
+
     def test_runs_without_console(self):
         self.assertTrue(tasks.python_gui().lower().endswith("pythonw.exe"))
 

@@ -82,12 +82,27 @@ def create(name, xml):
         raise RuntimeError(f"{name} not registered: {(done.stderr or done.stdout).strip()}")
 
 
+def stop_watcher(base=BASE):
+    """Stops the PowerShell or the Python watcher of this folder; returns their process ids.
+
+    schtasks /End only ends conhost.exe of the PowerShell watcher, not the powershell.exe it started."""
+    scripts = [str(Path(base) / n).replace("'", "''") for n in ("Watch-IntelliJ.ps1", "annota_watch.py")]
+    match = " -or ".join(f"$_.CommandLine.Contains('{s}')" for s in scripts)
+    command = ("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe' or Name='python.exe' or Name='pythonw.exe'\" | "
+               f"Where-Object {{ $_.ProcessId -ne $PID -and $_.CommandLine -and ({match}) }} | "
+               "ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }")
+    done = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                          capture_output=True, text=True, errors="replace")
+    return done.stdout.split()
+
+
 def register(base=BASE):
     """Replaces both tasks and restarts the watcher, so the new one takes over from any old one."""
     user = current_user()
     create(HOURLY, hourly_xml(user, base))
     # The running watcher holds the mutex: end it, or the new one would only log "already running".
     schtasks("/End", "/TN", WATCHER)
+    stop_watcher(base)
     create(WATCHER, watcher_xml(user, base))
     done = schtasks("/Run", "/TN", WATCHER)
     if done.returncode:
