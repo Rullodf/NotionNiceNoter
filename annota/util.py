@@ -4,6 +4,7 @@ The PowerShell version compares keys and strings ignoring case and sorts with th
 CIDict, like() and culture_sorted() reproduce that, so both versions build the same payload.
 """
 import ctypes
+import hashlib
 import functools
 import json
 import os
@@ -143,3 +144,50 @@ def culture_sorted(items, key=None, reverse=False):
     """Sorted like Sort-Object on strings."""
     k = functools.cmp_to_key(_culture_compare)
     return sorted(items, key=(lambda x: k(key(x))) if key else k, reverse=reverse)
+
+
+# Characters .NET String.Trim() removes (char.IsWhiteSpace).
+_DOTNET_SPACE = "\t\n\v\f\r \x85\xa0                　"
+
+
+def dotnet_strip(text, end_only=False):
+    """String.Trim() / TrimEnd() of .NET."""
+    return (text or "").rstrip(_DOTNET_SPACE) if end_only else (text or "").strip(_DOTNET_SPACE)
+
+
+def len16(text):
+    """Length in UTF-16 code units, like .NET String.Length."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def cut16(text, start, end=None):
+    """Substring by UTF-16 code units. A split surrogate pair becomes U+FFFD, as the UTF-8 writer of .NET does."""
+    b = text.encode("utf-16-le", "surrogatepass")
+    part = b[start * 2:] if end is None else b[start * 2:end * 2]
+    return re.sub("[\ud800-\udfff]", "�", part.decode("utf-16-le", "surrogatepass"))
+
+
+def limit_text(text, limit, keep_end=False):
+    """Limit-Text: at most limit characters (UTF-16), marking the cut."""
+    n = len16(text)
+    if n <= limit:
+        return text
+    if keep_end:
+        return "[...truncated...]\n" + cut16(text, n - limit)
+    return cut16(text, 0, limit) + "\n[...truncated...]"
+
+
+def md5_hex(text):
+    """Get-Hash: MD5 of the UTF-8 text, uppercase hex."""
+    return hashlib.md5(text.encode("utf-8", "surrogatepass")).hexdigest().upper()
+
+
+def ps_string(value):
+    """[string]$value: arrays joined by spaces, $null as empty."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "True" if value else "False"
+    if isinstance(value, (list, tuple)):
+        return " ".join(ps_string(v) for v in value)
+    return str(value)

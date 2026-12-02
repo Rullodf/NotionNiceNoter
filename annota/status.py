@@ -143,9 +143,9 @@ class Status:
         for stage, stage_refs in self.repo.stage_refs.items():
             if not stage_refs:
                 env = (flux or {}).get(stage) or {}
-                if self.scan.platforms.get(flow.name) == "AKS" and not flux:
+                if self.scan.platforms.get(flow.name) == "AKS" and flux is None:
                     res[stage] = "Da verificare"
-                elif flux and env.get("present"):
+                elif flux is not None and env.get("present"):
                     res[stage] = f"{YES} (overlay)"
                 else:
                     res[stage] = "No"
