@@ -12,6 +12,7 @@ import sys
 import uuid
 from pathlib import Path
 
+from annota import tasks
 from annota.config import DEFAULTS
 
 BASE = Path(__file__).resolve().parent
@@ -157,11 +158,13 @@ def install_skill(name):
 def register_tasks():
     print("  Hourly run (Mon-Fri, 9-18) and IntelliJ watcher, for the current user.")
     if not ask_yes_no("Register and start them now?", True):
-        print("  skipped: run Install-Annota.ps1 when ready")
+        print("  skipped: run install.py again when ready")
         return
-    done = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(BASE / "Install-Annota.ps1")])
-    if done.returncode:
-        sys.exit("The scheduled tasks were not registered.")
+    try:
+        tasks.register(BASE)
+    except Exception as e:
+        sys.exit(f"The scheduled tasks were not registered: {e}")
+    print("  registered, watcher started")
 
 
 def main():

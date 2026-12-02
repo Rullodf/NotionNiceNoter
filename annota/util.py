@@ -9,6 +9,7 @@ import functools
 import json
 import os
 import re
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -99,7 +100,8 @@ def write_log(message, base=BASE):
             break
         except OSError:
             time.sleep(0.1)
-    print(line, flush=True)
+    if sys.stdout is not None:  # None under pythonw.exe, as the scheduled tasks run
+        print(line, flush=True)
 
 
 def as_list(value):

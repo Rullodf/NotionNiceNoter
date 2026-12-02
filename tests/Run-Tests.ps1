@@ -10,6 +10,7 @@ Copy-Item "$repo\skill\SKILL.md" "$T\annota\skill"
 Copy-Item "$repo\annota" "$T\annota\annota" -Recurse -Exclude __pycache__
 # Safety net: the sandbox must never register real scheduled tasks.
 Set-Content "$T\annota\Install-Annota.ps1" "throw 'not in the sandbox'"
+Set-Content "$T\annota\annota\tasks.py" "def register(base=None):`n    raise RuntimeError('not in the sandbox')" -Encoding ascii
 $c = [ordered]@{ dryRun = $false; root = "$T\root"; modulePattern = 'api-*'; libPath = "$T\root\lib"; model = 'stub'; skill = 'annota'
   notionParentPage = '00000000-0000-0000-0000-000000000000'; fluxPath = "$T\flux"; fluxRef = 'origin/main'
   appConfigPath = ''; appConfigRef = 'main'

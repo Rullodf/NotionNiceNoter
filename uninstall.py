@@ -43,9 +43,11 @@ def remove_tasks():
 
 
 def stop_watcher():
-    script = str(BASE / "Watch-IntelliJ.ps1").replace("'", "''")
-    command = ("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | "
-               f"Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains('-File \"{script}\"') }} | "
+    """The PowerShell or the Python watcher of this folder, whoever started it."""
+    scripts = [str(BASE / n).replace("'", "''") for n in ("Watch-IntelliJ.ps1", "annota_watch.py")]
+    match = " -or ".join(f"$_.CommandLine.Contains('{s}')" for s in scripts)
+    command = ("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe' or Name='python.exe' or Name='pythonw.exe'\" | "
+               f"Where-Object {{ $_.CommandLine -and ({match}) }} | "
                "ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }")
     stopped = run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command).stdout.split()
     print(f"  watcher: {'stopped' if stopped else 'not running'}")
