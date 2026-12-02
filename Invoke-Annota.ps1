@@ -36,14 +36,89 @@ function Get-Commits([string[]]$include, [string[]]$exclude) {
             Mine = (($myMail -and $f[2] -ieq $myMail) -or ($myName -and $f[1] -ieq $myName)) }
     }
 }
-function Get-FlowNames([string[]]$files, [string]$branch) {
-    $hits = @(foreach ($flow in $flows) {
+function Get-PathFlows([string[]]$files) {
+    @(foreach ($flow in $flows) {
         $match = $false
-        foreach ($file in $files) { foreach ($path in $flow.paths) { if ("/$file".Contains($path)) { $match = $true } } }
+        foreach ($file in $files) { foreach ($path in $flow.paths) { if ("/$file".Contains($path)) { $match = $true; break } }; if ($match) { break } }
         if ($match) { $flow.name }
     })
+}
+# Order: files of the flow, configuration keys it reads, flows.json, then the only flow of a working branch.
+function Get-FlowNames([string[]]$files, [string]$branch, [string]$sha) {
+    $hits = @(Get-PathFlows $files)
+    if ($sha) {
+        foreach ($file in @($files | Where-Object { $_ -match '^src/main/resources/[^/]*\.(properties|ya?ml)$' })) {
+            foreach ($k in (Get-ConfigKeys $sha $file)) { $hits += @(Get-KeyFlows $k) }
+        }
+    }
+    $hits = @($hits | Where-Object { $_ } | Select-Object -Unique)
     if (-not $hits.Count) { $hits = @($flows | Where-Object { $_.branches -contains $branch } | ForEach-Object { $_.name }) }
+    if (-not $hits.Count -and $branch) {
+        $only = @(Get-BranchFlows $branch)
+        if ($only.Count -eq 1) { $hits = $only }
+    }
     if ($hits.Count) { $hits } else { 'Da classificare' }
+}
+# Flows touched by the commits of a working branch that are not on a shared or ignored branch.
+function Get-BranchFlows([string]$branch) {
+    if ($branchFlowCache.Contains($branch)) { return $branchFlowCache[$branch] }
+    $res = @()
+    if ($sharedNames -notcontains $branch -and $cfg.ignoredBranches -notcontains $branch) {
+        $ref = @("refs/heads/$branch", "refs/remotes/origin/$branch" | Where-Object { $tips[$_] })[0]
+        if ($ref) {
+            $base = @($tips.Keys | Where-Object { $b = Get-BranchName $_; $sharedNames -contains $b -or $cfg.ignoredBranches -contains $b } | ForEach-Object { "^$($tips[$_])" })
+            $files = @(Invoke-GitLines $RepoPath (@('log', '--no-merges', '--name-only', '--format=', $tips[$ref]) + $base + '--') | Select-Object -Unique)
+            $res = @(Get-PathFlows $files | Select-Object -Unique)
+        }
+    }
+    $branchFlowCache[$branch] = $res
+    $res
+}
+# Changed keys of a configuration file in a commit, as dotted paths.
+function Get-YamlKey([string[]]$lines, [int]$n) {
+    $stack = New-Object Collections.Generic.List[object]
+    for ($i = 0; $i -le $n -and $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^(\s*)(?:-\s+)?([\w.\-]+)\s*:') {
+            $indent = $Matches[1].Length; $key = $Matches[2]
+            while ($stack.Count -and $stack[$stack.Count - 1].I -ge $indent) { $stack.RemoveAt($stack.Count - 1) }
+            $stack.Add([pscustomobject]@{ I = $indent; K = $key })
+        }
+    }
+    ($stack | ForEach-Object { $_.K }) -join '.'
+}
+function Get-ConfigKeys([string]$sha, [string]$file) {
+    $id = "${sha}:$file"
+    if ($keyCache.Contains($id)) { return $keyCache[$id] }
+    $keys = New-Object Collections.Generic.List[string]
+    $diff = @(Invoke-GitLines $RepoPath @('show', '-U0', '--format=', '--no-color', '--no-ext-diff', $sha, '--', $file) -Soft)
+    if ($file -like '*.properties') {
+        foreach ($l in $diff) { if ($l -match '^[+-](?![+-])\s*([A-Za-z0-9_.\-\[\]]+)\s*[=:]') { $keys.Add($Matches[1]) } }
+    } else {
+        $new = @((Invoke-GitText $RepoPath @('show', "${sha}:$file") -Soft) -split "`r?`n")
+        $old = @((Invoke-GitText $RepoPath @('show', "${sha}^:$file") -Soft) -split "`r?`n")
+        foreach ($l in $diff) {
+            if ($l -notmatch '^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@') { continue }
+            $os = [int]$Matches[1]; $oc = if ($Matches[2]) { [int]$Matches[2] } else { 1 }
+            $ns = [int]$Matches[3]; $nc = if ($Matches[4]) { [int]$Matches[4] } else { 1 }
+            for ($i = 0; $i -lt $oc; $i++) { $keys.Add((Get-YamlKey $old ($os - 1 + $i))) }
+            for ($i = 0; $i -lt $nc; $i++) { $keys.Add((Get-YamlKey $new ($ns - 1 + $i))) }
+        }
+    }
+    $res = @($keys | Where-Object { $_ } | Select-Object -Unique)
+    $keyCache[$id] = $res
+    $res
+}
+# Flows whose code reads a key, or its longest prefix with at least two parts (@Value, @ConfigurationProperties).
+# Spring relaxed binding: case, dashes and underscores are ignored. A key read by many flows is infrastructure.
+function Get-KeyFlows([string]$key) {
+    $seg = @($key -split '\.')
+    for ($n = $seg.Count; $n -ge 2; $n--) {
+        $p = (($seg[0..($n - 1)]) -join '.').ToLowerInvariant() -replace '[-_]', ''
+        $re = '["{]' + [regex]::Escape($p) + '["}.:]'
+        $hits = @($flows | Where-Object { $_.text -and $_.text -match $re } | ForEach-Object { $_.name })
+        if ($hits.Count) { if ($hits.Count -le $cfg.maxFlowsPerFile) { return $hits } else { return @() } }
+    }
+    @()
 }
 # Flow names come from the code: @LogFlow flowId (AKS) and @FunctionName (Azure Functions).
 function Add-FlowsFromFile([string]$file, [string]$text, $ref, $found) {
@@ -73,6 +148,7 @@ function Add-FlowsFromFile([string]$file, [string]$text, $ref, $found) {
         $platforms[$name] = if ($m.Groups[1].Value -eq 'LogFlow') { 'AKS' } else { 'Azure Functions' }
         if (-not $found.Contains($name)) { $found[$name] = New-Object Collections.Generic.List[string] }
         if (-not $found[$name].Contains($path)) { $found[$name].Add($path) }
+        $name
     }
 }
 # My commits on a flow that a stage does not have yet (patch-equivalent ones do not count).
@@ -173,24 +249,125 @@ function Get-MergeTables($flow, [string[]]$refs) {
         $t
     })
 }
-function Find-Flows([string[]]$refs, [bool]$worktree) {
-    $found = [ordered]@{}
-    $pattern = '@(LogFlow|FunctionName)'
-    foreach ($r in $refs) {
-        foreach ($hit in (Invoke-GitLines $RepoPath @('grep', '-lE', $pattern, $r, '--', 'src/main/*.java') -Soft)) {
-            $file = $hit.Substring($r.Length + 1)
-            Add-FlowsFromFile $file (Invoke-GitText $RepoPath @('show', "${r}:$file") -Soft) $r $found
+# Java sources of a ref ('' = working tree), read in one git call.
+function Get-JavaSources([string]$ref) {
+    $res = @{}
+    if (-not $ref) {
+        foreach ($f in (Invoke-GitLines $RepoPath @('ls-files', '-co', '--exclude-standard', '--', 'src/main/*.java') -Soft)) {
+            $full = Join-Path $RepoPath $f
+            if (Test-Path -LiteralPath $full -PathType Leaf) { $res[$f] = [IO.File]::ReadAllText($full, $Utf8) }
+        }
+        return $res
+    }
+    if ($sourceCache.Contains($ref)) { return $sourceCache[$ref] }
+    $files = @(Invoke-GitLines $RepoPath @('ls-tree', '-r', '--name-only', $ref, '--', 'src/main') -Soft | Where-Object { $_ -like '*.java' })
+    if ($files.Count) {
+        $psi = New-Object Diagnostics.ProcessStartInfo 'git.exe', 'cat-file --batch'
+        $psi.WorkingDirectory = $RepoPath; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $psi.EnvironmentVariables['GIT_OPTIONAL_LOCKS'] = '0'
+        $p = [Diagnostics.Process]::Start($psi)
+        $ms = New-Object IO.MemoryStream
+        $copy = $p.StandardOutput.BaseStream.CopyToAsync($ms)
+        $err = $p.StandardError.ReadToEndAsync()
+        $w = New-Object IO.StreamWriter($p.StandardInput.BaseStream, $Utf8)
+        foreach ($f in $files) { $w.Write("${ref}:$f`n") }
+        $w.Close()
+        $copy.Wait(); $p.WaitForExit(); [void]$err.Result
+        # Sizes are in bytes: decode each blob on its own.
+        $bytes = $ms.ToArray(); $pos = 0; $i = 0
+        while ($pos -lt $bytes.Length -and $i -lt $files.Count) {
+            $nl = [Array]::IndexOf($bytes, [byte]10, $pos)
+            if ($nl -lt 0) { break }
+            $head = ([Text.Encoding]::ASCII.GetString($bytes, $pos, $nl - $pos)) -split ' '
+            $pos = $nl + 1
+            if ($head[1] -eq 'blob') { $size = [int]$head[2]; $res[$files[$i]] = $Utf8.GetString($bytes, $pos, $size); $pos += $size + 1 }
+            $i++
         }
     }
-    if ($worktree) {
-        foreach ($file in (Invoke-GitLines $RepoPath @('grep', '--untracked', '-lE', $pattern, '--', 'src/main/*.java') -Soft)) {
-            Add-FlowsFromFile $file ([IO.File]::ReadAllText((Join-Path $RepoPath $file), $Utf8)) 'HEAD' $found
+    $sourceCache[$ref] = $res
+    $res
+}
+# Files of each flow: classes reachable from its entry point through the names they use, plus the
+# implementations of the interfaces they reach. A file reached by too many flows is infrastructure:
+# it belongs to none and is not crossed, so it cannot join unrelated flows.
+function Get-FlowFiles($sources, $roots) {
+    $byName = @{}
+    foreach ($f in $sources.Keys) {
+        $n = [IO.Path]::GetFileNameWithoutExtension($f)
+        if (-not $byName.ContainsKey($n)) { $byName[$n] = New-Object Collections.Generic.List[string] }
+        $byName[$n].Add($f)
+    }
+    $edges = @{}; $impl = @{}
+    foreach ($f in $sources.Keys) {
+        $t = $sources[$f] -replace '(?s)/\*.*?\*/', '' -replace '(?m)^\s*//.*$', '' -replace '(?m)^\s*import\s+static\s.*$', ''
+        $set = New-Object 'Collections.Generic.HashSet[string]'
+        foreach ($m in [regex]::Matches($t, '\b[A-Z]\w*\b')) {
+            if ($byName.ContainsKey($m.Value)) { foreach ($q in $byName[$m.Value]) { if ($q -ne $f) { [void]$set.Add($q) } } }
+        }
+        $edges[$f] = $set
+        foreach ($m in [regex]::Matches($t, '\b(?:implements|extends)\s+([\w\s,.<>?]+?)\s*\{')) {
+            foreach ($n in [regex]::Matches($m.Groups[1].Value, '\b[A-Z]\w*\b')) {
+                if (-not $impl.ContainsKey($n.Value)) { $impl[$n.Value] = New-Object Collections.Generic.List[string] }
+                $impl[$n.Value].Add($f)
+            }
+        }
+    }
+    $rootFiles = New-Object 'Collections.Generic.HashSet[string]'
+    foreach ($l in $roots.Values) { foreach ($f in $l) { [void]$rootFiles.Add($f) } }
+    $hubs = New-Object 'Collections.Generic.HashSet[string]'
+    for ($pass = 0; $pass -lt 2; $pass++) {
+        $res = @{}; $count = @{}
+        foreach ($name in $roots.Keys) {
+            $seen = New-Object 'Collections.Generic.HashSet[string]'
+            $queue = New-Object Collections.Generic.Queue[string]
+            foreach ($f in $roots[$name]) { if ($seen.Add($f)) { $queue.Enqueue($f) } }
+            while ($queue.Count) {
+                $f = $queue.Dequeue()
+                $next = @($edges[$f]) + @($impl[[IO.Path]::GetFileNameWithoutExtension($f)])
+                foreach ($q in $next) {
+                    # Another flow's entry point is not part of this flow.
+                    if ($q -and -not $hubs.Contains($q) -and -not $rootFiles.Contains($q) -and $seen.Add($q)) { $queue.Enqueue($q) }
+                }
+            }
+            $res[$name] = @($seen)
+            foreach ($f in $seen) { $count[$f] = 1 + [int]$count[$f] }
+        }
+        foreach ($f in $count.Keys) { if ($count[$f] -gt $cfg.maxFlowsPerFile -and -not $rootFiles.Contains($f)) { [void]$hubs.Add($f) } }
+        if (-not $hubs.Count) { break }
+    }
+    $res
+}
+function Find-Flows([string[]]$refs, [bool]$worktree, [switch]$NamesOnly) {
+    $found = [ordered]@{}; $texts = @{}
+    $pattern = '@(LogFlow|FunctionName)'
+    $scans = New-Object Collections.Generic.List[object]
+    foreach ($r in $refs) {
+        $scans.Add(@($r, @(Invoke-GitLines $RepoPath @('grep', '-lE', $pattern, $r, '--', 'src/main/*.java') -Soft | ForEach-Object { $_.Substring($r.Length + 1) })))
+    }
+    if ($worktree) { $scans.Add(@('', @(Invoke-GitLines $RepoPath @('grep', '--untracked', '-lE', $pattern, '--', 'src/main/*.java') -Soft))) }
+    foreach ($s in $scans) {
+        $r = $s[0]; $roots = @{}
+        $sources = if ($NamesOnly) { @{} } else { Get-JavaSources $r }
+        foreach ($file in $s[1]) {
+            $text = if ($sources.ContainsKey($file)) { $sources[$file] } elseif ($r) { Invoke-GitText $RepoPath @('show', "${r}:$file") -Soft } else { [IO.File]::ReadAllText((Join-Path $RepoPath $file), $Utf8) }
+            foreach ($n in @(Add-FlowsFromFile $file $text $(if ($r) { $r } else { 'HEAD' }) $found)) {
+                if (-not $roots.ContainsKey($n)) { $roots[$n] = New-Object Collections.Generic.List[string] }
+                if (-not $roots[$n].Contains($file)) { $roots[$n].Add($file) }
+            }
+        }
+        if ($NamesOnly -or -not $roots.Count) { continue }
+        $graph = Get-FlowFiles $sources $roots
+        foreach ($n in $graph.Keys) {
+            foreach ($f in $graph[$n]) { if (-not $found[$n].Contains("/$f")) { $found[$n].Add("/$f") } }
+            # Normalized like Get-KeyFlows, to find the configuration keys the flow reads.
+            $texts[$n] = (@($graph[$n] | ForEach-Object { $sources[$_] }) -join "`n").ToLowerInvariant() -replace '[-_]', ''
         }
     }
     foreach ($n in $found.Keys) {
         # flows.json only adds branches to a flow found in the code.
         $extra = @($flowMap.$module.flows | Where-Object { $_.name -eq $n } | ForEach-Object { $_.branches } | Where-Object { $_ })
-        [pscustomobject]@{ name = $n; paths = @($found[$n]); branches = $extra }
+        [pscustomobject]@{ name = $n; paths = @($found[$n]); branches = $extra; text = $texts[$n] }
     }
 }
 function Get-Transcript([datetime]$since) {
@@ -238,6 +415,8 @@ try {
     if (-not $myName -and -not $myMail) { throw 'git user.name and user.email are not set' }
     $flowMap = Read-Json (Join-Path $Base 'flows.json')
     $flows = @(); $platforms = @{}
+    $sourceCache = @{}; $keyCache = @{}; $branchFlowCache = @{}
+    if (-not $cfg.maxFlowsPerFile) { $cfg | Add-Member -NotePropertyName maxFlowsPerFile -NotePropertyValue 3 -Force }
     $template = ''
     $templateFile = Join-Path $Base 'template.md'
     if (Test-Path -LiteralPath $templateFile) { $template = [IO.File]::ReadAllText($templateFile, $Utf8).Trim() }
@@ -343,7 +522,7 @@ try {
         $flux = Get-FluxStages $cfg $module
         $flows = @(Find-Flows (@($touchedRefs) + $sharedRefs) ([bool]$wip))
         $inStage = @{}
-        foreach ($stage in $stageRefs.Keys) { $inStage[$stage] = @($stageRefs[$stage] | ForEach-Object { Find-Flows @($_) $false } | ForEach-Object { $_.name }) }
+        foreach ($stage in $stageRefs.Keys) { $inStage[$stage] = @($stageRefs[$stage] | ForEach-Object { Find-Flows @($_) $false -NamesOnly } | ForEach-Object { $_.name }) }
         $yes = 'S' + [char]0xEC
         foreach ($flow in $flows) {
             $stages = [ordered]@{}
@@ -393,7 +572,7 @@ try {
     [void]$sb.AppendLine('## COMMITS (context only, never list them in the notes)')
     foreach ($c in $sorted) {
         $files = @(Invoke-GitLines $RepoPath @('show', '--format=', '--name-only', $c.Sha))
-        $names = @($c.Branches | ForEach-Object { Get-FlowNames $files $_ } | Select-Object -Unique)
+        $names = @($c.Branches | ForEach-Object { Get-FlowNames $files $_ $c.Sha } | Select-Object -Unique)
         if ($TestFlow -and $names -notcontains $TestFlow) { continue }
         if ($TestFlow) { $names = @($TestFlow) }
         # A branch match beats the fallback.

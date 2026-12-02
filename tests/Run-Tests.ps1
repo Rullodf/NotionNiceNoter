@@ -178,6 +178,26 @@ G checkout -q dev; G merge -q --squash feature/f2; G commit -q -m 'squash f2'; G
 Run hourly; $mt = @((Head).pages.F2.mergeTables); $today = (Get-Date).ToString('yyyy-MM-dd')
 Check 'merge table: squash merge counted' ($mt.Count -eq 1 -and $mt[0].date -eq $today -and $mt[0].dev -eq $yes)
 Run hourly; Check 'merge table: not repeated' (-not $In)
+# Flow of a file from the code, whatever the file names: dependencies, configuration keys, branch.
+G reset -q --hard; G checkout -q -b feature/edi dev
+function Put-Code($rel, $text) { $p = "$R\$rel"; New-Item -ItemType Directory (Split-Path $p) -Force | Out-Null; [IO.File]::WriteAllText($p, $text) }
+function Save($msg) { G add -A; G commit -q -m $msg }
+Put-Code 'src/main/java/trigger/Edi5Function.java' "class Edi5Function { @FunctionName(`"ERP_5_Edi`") void run() { new EdiService(); } }"
+Put-Code 'src/main/java/service/EdiService.java' 'interface EdiService { }'
+Put-Code 'src/main/java/service/impl/EdiServiceImpl.java' 'class EdiServiceImpl implements EdiService { EdiUtil u; }'
+Put-Code 'src/main/java/util/EdiUtil.java' 'class EdiUtil { @Value("${edi.5.auth.user}") String user; }'
+Put-Code 'src/main/resources/application.properties' "edi.5.auth.user=a`nother.key=b`n"
+Save 'edi-create'; Run hourly
+Put-Code 'src/main/java/util/EdiUtil.java' 'class EdiUtil { @Value("${edi.5.auth.user}") String user; int changed; }'; Save 'edi-util'
+Put-Code 'src/main/resources/application.properties' "edi.5.auth.user=c`nother.key=b`n"; Save 'edi-config'
+Put-Code 'docs/notes.txt' 'x'; Save 'edi-docs'
+Run hourly
+function FlowOf($subject) { if ($In -match ('"subject":"' + $subject + '"[^\r\n]*?"flows":\[([^\]]*)\]')) { $Matches[1] } }
+Check 'dependencies: file reached through an interface' ((FlowOf 'edi-util') -eq '"ERP_5_Edi"')
+Check 'configuration: key read by the flow' ((FlowOf 'edi-config') -eq '"ERP_5_Edi"')
+Check 'branch: only flow of the branch' ((FlowOf 'edi-docs') -eq '"ERP_5_Edi"')
+G checkout -q dev; Put-Code 'src/main/resources/application-other.properties' "other.key=z`n"; Save 'other-config'; G push -q origin dev
+Run hourly; Check 'configuration: unknown key on dev stays unclassified' ((FlowOf 'other-config') -eq '"Da classificare"')
 
 # Guided setup, with the answers on stdin.
 Copy-Item "$env:SystemRoot\System32\where.exe" "$T\prof\.local\bin\claude.exe"
