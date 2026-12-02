@@ -12,31 +12,10 @@ import sys
 import uuid
 from pathlib import Path
 
+from annota.config import DEFAULTS
+
 BASE = Path(__file__).resolve().parent
 CONFIG_FILE = BASE / "config.json"
-DEFAULTS = {
-    "dryRun": True,
-    "root": "",
-    "modulePattern": "api-*",
-    "libPath": "",
-    "model": "claude-sonnet-5-5",
-    "skill": "annota",
-    "notionParentPage": "",
-    "fluxPath": "",
-    "fluxRef": "origin/main",
-    "fluxOverlays": {"dev": ["dev"], "preprod": ["preprod", "pre"], "release": ["prod"]},
-    "appConfigPath": "",
-    "appConfigRef": "origin/main",
-    "jiraBrowseUrl": "",
-    "sharedBranches": {"dev": ["dev", "develop"], "preprod": ["preprod"], "release": ["release"]},
-    "ignoredBranches": ["main", "master"],
-    "pollSeconds": 3,
-    "missesBeforeClose": 2,
-    "claudeTimeoutSeconds": 900,
-    "maxDiffChars": 120000,
-    "maxSourceChars": 80000,
-    "maxTranscriptChars": 20000,
-}
 
 
 def ask(label, default="", check=None, problem=""):

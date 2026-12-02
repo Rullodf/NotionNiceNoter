@@ -7,6 +7,7 @@ if (Test-Path $T) { Remove-Item $T -Recurse -Force }
 New-Item -ItemType Directory "$T\annota\skill", "$T\root", "$T\prof\.claude\skills\annota", "$T\prof\.local\bin" | Out-Null
 Copy-Item "$repo\*.ps1", "$repo\install.py", "$repo\uninstall.py", "$repo\template.md" "$T\annota"
 Copy-Item "$repo\skill\SKILL.md" "$T\annota\skill"
+Copy-Item "$repo\annota" "$T\annota\annota" -Recurse -Exclude __pycache__
 # Safety net: the sandbox must never register real scheduled tasks.
 Set-Content "$T\annota\Install-Annota.ps1" "throw 'not in the sandbox'"
 $c = [ordered]@{ dryRun = $false; root = "$T\root"; modulePattern = 'api-*'; libPath = "$T\root\lib"; model = 'stub'; skill = 'annota'
