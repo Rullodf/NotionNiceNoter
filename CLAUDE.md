@@ -35,7 +35,9 @@ The scheduled tasks run these same files: an edit is live at the next run. `Watc
 - **`Annota.Flux.ps1`**: parses the Kustomize overlays with `git show` on `fluxRef`. `Test-FluxValue` is the filter that keeps credentials, databases and caches out of the payload. If FluxCD is unreadable it returns `$null` and context changes are not evaluated.
 - **Payload**: `/annota` plus HEADER, TEMPLATE, COMMITS, DIFFS, WORK IN PROGRESS, SOURCE, SESSIONS, sent on stdin to `claude -p` with only the Notion create, update and fetch tools allowed.
 
-Responsibilities are split: scripts decide facts, `template.md` the page structure, and `skill\SKILL.md` the fixed rules. Claude runs the copy in `~\.claude\skills\annota`: after editing the skill run `Setup.ps1`, or copy it. Renaming a HEADER key or section requires updating the skill too.
+Responsibilities are split: scripts decide facts, `template.md` the page structure, and `skill\SKILL.md` the fixed rules. Claude runs the copy in `~\.claude\skills\annota`: after editing the skill run `python install.py`, or copy it. Renaming a HEADER key or section requires updating the skill too.
+
+`install.py` is the guided setup (standard library only). `find_repos` mirrors `Get-ModuleRepos`: change them together. Task registration is delegated to `Install-Annota.ps1`.
 
 ## Constraints
 

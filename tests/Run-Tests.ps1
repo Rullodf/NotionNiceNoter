@@ -5,7 +5,7 @@ $repo = Split-Path $PSScriptRoot; $T = Join-Path ([IO.Path]::GetTempPath()) 'ann
 $script:Failed = 0; $script:Passed = 0
 if (Test-Path $T) { Remove-Item $T -Recurse -Force }
 New-Item -ItemType Directory "$T\annota\skill", "$T\root", "$T\prof\.claude\skills\annota", "$T\prof\.local\bin" | Out-Null
-Copy-Item "$repo\*.ps1", "$repo\template.md" "$T\annota"
+Copy-Item "$repo\*.ps1", "$repo\install.py", "$repo\template.md" "$T\annota"
 Copy-Item "$repo\skill\SKILL.md" "$T\annota\skill"
 # Safety net: the sandbox must never register real scheduled tasks.
 Set-Content "$T\annota\Install-Annota.ps1" "throw 'not in the sandbox'"
@@ -170,7 +170,7 @@ Move-Item "$T\annota\t2.md" "$T\annota\template.md"; Run hourly; Check 'template
 # Guided setup, with the answers on stdin.
 Copy-Item "$env:SystemRoot\System32\where.exe" "$T\prof\.local\bin\claude.exe"
 function Setup([string[]]$answers) {
-  $psi = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File `"$T\annota\Setup.ps1`""
+  $psi = New-Object Diagnostics.ProcessStartInfo (Get-Command python.exe).Source, "-B `"$T\annota\install.py`""
   $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
   $psi.EnvironmentVariables['USERPROFILE'] = "$T\prof"
   $p = [Diagnostics.Process]::Start($psi); $o = $p.StandardOutput.ReadToEndAsync(); $er = $p.StandardError.ReadToEndAsync()
@@ -202,6 +202,6 @@ $before = [IO.File]::ReadAllText("$T\annota\config.json")
 $code = Setup @('', 'other-*', '', '', '', '', 'y', 'n')
 Check 'setup: refusing saves nothing' ($code -eq 1 -and [IO.File]::ReadAllText("$T\annota\config.json") -eq $before)
 $ch = "$repo\skill\SKILL.md"; Check 'template and skill present' ((Test-Path $ch) -and (Test-Path "$repo\template.md"))
-Check 'scripts are ASCII' (-not (Get-ChildItem "$repo\*.ps1", "$repo\tests\*.ps1" | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '[^\x00-\x7F]' }))
+Check 'scripts are ASCII' (-not (Get-ChildItem "$repo\*.ps1", "$repo\install.py", "$repo\tests\*.ps1" | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '[^\x00-\x7F]' }))
 "$($script:Passed) passed, $($script:Failed) failed"
 exit [int]($script:Failed -gt 0)

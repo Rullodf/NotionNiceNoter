@@ -33,6 +33,7 @@ Flow names come from the code: `@LogFlow(flowId)` (AKS) and `@FunctionName` (Azu
 ## Requirements
 
 - Windows, Windows PowerShell 5.1, Git
+- Python 3.9 or later, only for the guided setup and the tests
 - Claude Code in `~\.local\bin\claude.exe`, logged in, with the Notion connector
 - IntelliJ IDEA for the close trigger
 
@@ -41,7 +42,7 @@ Flow names come from the code: `@LogFlow(flowId)` (AKS) and `@FunctionName` (Azu
 ```powershell
 git clone https://github.com/Rullodf/NotionNiceNoter.git "$env:USERPROFILE\.claude\annota"
 cd "$env:USERPROFILE\.claude\annota"
-powershell -ExecutionPolicy Bypass -File .\Setup.ps1
+python install.py
 ```
 
 The guided setup checks the requirements, writes `config.json`, installs the skill and registers the scheduled tasks. No admin rights needed. Start in preview mode, and run it again whenever you want to change something.
