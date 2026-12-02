@@ -98,6 +98,81 @@ function Test-PendingWork($flow, [string]$stageRef, [string[]]$refs) {
     }
     $false
 }
+# My commits on any reachable branch, with their files: read once per run, shared by all flows.
+function Get-MyCommits([string[]]$refs) {
+    if ($null -ne $script:myCommits) { return $script:myCommits }
+    $list = New-Object Collections.Generic.List[object]
+    $revs = @($refs | ForEach-Object { $tips[$_] } | Where-Object { $_ } | Select-Object -Unique)
+    if ($revs.Count) {
+        $cur = $null
+        foreach ($l in (Invoke-GitLines $RepoPath (@('log', '--no-merges', '--name-only', '--format=%x1f%H%x1f%aI%x1f%an%x1f%ae') + $revs + '--'))) {
+            if ($l[0] -eq [char]0x1f) {
+                $a = $l -split [char]0x1f
+                $cur = $null
+                if (($myMail -and $a[4] -ieq $myMail) -or ($myName -and $a[3] -ieq $myName)) {
+                    $cur = [pscustomobject]@{ Sha = $a[1]; Day = $a[2].Substring(0, 10); Files = New-Object Collections.Generic.List[string] }
+                    $list.Add($cur)
+                }
+            } elseif ($cur) { $cur.Files.Add($l) }
+        }
+    }
+    $script:myCommits = $list
+    $list
+}
+function Get-StageSet([string]$stage) {
+    if (-not $stageSets.Contains($stage)) {
+        $set = New-Object 'Collections.Generic.HashSet[string]'
+        foreach ($r in $stageRefs[$stage]) { foreach ($h in (Invoke-GitLines $RepoPath @('rev-list', $tips[$r]))) { [void]$set.Add($h) } }
+        $stageSets[$stage] = $set
+    }
+    $stageSets[$stage]
+}
+# A commit is on a stage when it is an ancestor, or when the stage ever had the content it produced (cherry-pick, squash).
+function Test-InStage($commit, [string[]]$files, [string]$stage) {
+    if ((Get-StageSet $stage).Contains($commit.Sha)) { return $true }
+    foreach ($r in $stageRefs[$stage]) {
+        $all = $true
+        foreach ($f in $files) {
+            $blob = (Invoke-GitText $RepoPath @('rev-parse', '-q', '--verify', "$($commit.Sha):$f") -Soft).Trim()
+            if (-not $blob) {
+                # Deleted by the commit: arrived if the stage no longer has the file.
+                if ((Invoke-GitText $RepoPath @('rev-parse', '-q', '--verify', "$($tips[$r]):$f") -Soft).Trim()) { $all = $false; break }
+            } elseif (-not (Invoke-GitText $RepoPath @('log', '-1', '--format=%H', "--find-object=$blob", $tips[$r], '--', $f) -Soft).Trim()) { $all = $false; break }
+        }
+        if ($all) { return $true }
+    }
+    $false
+}
+# How far my work on a flow got on each stage, by commit day: every day up to the returned one is there.
+# One table per distinct day, so a table placed on a day also covers all older days.
+function Get-MergeTables($flow, [string[]]$refs) {
+    $mine = @(foreach ($c in (Get-MyCommits $refs)) {
+        $files = @($c.Files | Where-Object { $f = "/$_"; @($flow.paths | Where-Object { $f.Contains($_) }).Count })
+        if ($files.Count) { [pscustomobject]@{ Commit = $c; Files = $files } }
+    })
+    $days = @($mine | ForEach-Object { $_.Commit.Day } | Sort-Object -Unique)
+    $reached = [ordered]@{}
+    foreach ($stage in $stageRefs.Keys) {
+        if (-not $stageRefs[$stage].Count) { continue }
+        $last = ''
+        foreach ($d in $days) {
+            $missing = $false
+            foreach ($m in @($mine | Where-Object { $_.Commit.Day -eq $d })) { if (-not (Test-InStage $m.Commit $m.Files $stage)) { $missing = $true; break } }
+            if ($missing) { break }
+            $last = $d
+        }
+        if ($last) { $reached[$stage] = $last }
+    }
+    $yes = 'S' + [char]0xEC
+    @($reached.Values | Sort-Object -Unique -Descending | ForEach-Object {
+        $d = $_
+        $t = [ordered]@{ date = $d }
+        foreach ($stage in $stageRefs.Keys) {
+            $t[$stage] = if (-not $stageRefs[$stage].Count) { '-' } elseif ($reached.Contains($stage) -and $reached[$stage] -ge $d) { $yes } else { 'No' }
+        }
+        $t
+    })
+}
 function Find-Flows([string[]]$refs, [bool]$worktree) {
     $found = [ordered]@{}
     $pattern = '@(LogFlow|FunctionName)'
@@ -261,7 +336,7 @@ try {
     $wipState = if ($newWip -eq $oldWip) { 'unchanged' } elseif ($newWip) { 'changed' } else { 'cleared' }
 
     # Data shown on each page that can change without commits: ticket, status, overlays.
-    $pages = [ordered]@{}; $flux = $null; $context = @{}; $contextChanged = @()
+    $pages = [ordered]@{}; $flux = $null; $script:myCommits = $null; $stageSets = @{}; $context = @{}; $contextChanged = @()
     if ($state.context) { foreach ($p in $state.context.PSObject.Properties) { $context[$p.Name] = [string]$p.Value } }
     $dataOnly = -not $commits.Count -and $wipState -eq 'unchanged'
     if (-not $isLib -and (-not $dataOnly -or $context.Count)) {
@@ -281,7 +356,8 @@ try {
             }
             # Accept only plain keys: the file can be edited by hand.
             $links = @([regex]::Matches([string]$tickets[$flow.name], '\b[A-Z][A-Z0-9_]*-\d+\b') | ForEach-Object { if ($cfg.jiraBrowseUrl) { "[$($_.Value)]($($cfg.jiraBrowseUrl)$($_.Value))" } else { $_.Value } })
-            $pages[$flow.name] = [ordered]@{ platform = $platforms[$flow.name]; ticket = $(if ($links.Count) { $links -join ', ' } else { 'UNKNOWN' }); status = $stages }
+            $pages[$flow.name] = [ordered]@{ platform = $platforms[$flow.name]; ticket = $(if ($links.Count) { $links -join ', ' } else { 'UNKNOWN' }); status = $stages
+                mergeTables = @(Get-MergeTables $flow (@($touchedRefs) + $sharedRefs)) }
         }
         # Without fluxcd the comparison would be meaningless.
         if ($flux) {

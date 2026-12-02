@@ -31,7 +31,7 @@ The scheduled tasks run these same files: an edit is live at the next run. `Watc
 
 - **State** (`state\<module>-<hash>.json`): branch tips, transcript time, hash of the uncommitted work and `context`. The first run only records a baseline. A per-repository mutex serializes runs.
 - **Context**: one hash per annotated flow over ticket, status and overlays. A changed hash triggers a run without commits; such a run must not consume the sessions (`transcriptUtc` stays).
-- **Status**: derived from the remote stage branches, where `release` means Prod. `Test-PendingWork` decides "Parziale" and handles cherry-pick and squash merges. A missing branch falls back to the overlay.
+- **Status**: derived from the remote stage branches, where `release` means Prod. `Test-PendingWork` decides "Parziale" and handles cherry-pick and squash merges. A missing branch falls back to the overlay. `Get-MergeTables` adds, per flow, the newest commit day up to which all my commits reached each stage (ancestry, or the same file content for cherry-picks and squashes); the skill puts a small table under that day in "Modifiche fatte da me".
 - **`Annota.Flux.ps1`**: parses the Kustomize overlays with `git show` on `fluxRef`. `Test-FluxValue` is the filter that keeps credentials, databases and caches out of the payload. If FluxCD is unreadable it returns `$null` and context changes are not evaluated.
 - **Payload**: `/annota` plus HEADER, TEMPLATE, COMMITS, DIFFS, WORK IN PROGRESS, SOURCE, SESSIONS, sent on stdin to `claude -p` with only the Notion create, update and fetch tools allowed.
 

@@ -166,6 +166,18 @@ Remove-Item "$T\annota\tickets.json"; Run hourly; Check 'ticket: removed goes ba
 Move-Item "$T\annota\template.md" "$T\annota\t2.md"; Commit $f 'senza-template'; Run hourly
 Check 'missing template: stops without writing' (-not $In -and $Last -match 'template.md is missing')
 Move-Item "$T\annota\t2.md" "$T\annota\template.md"; Run hourly; Check 'template back: resumes' ($In -match 'senza-template')
+# Merge tables: one per day my work reached a stage, counting squash merges.
+G reset -q --hard; G checkout -q dev; $f2 = 'src/main/java/flow/f2/B.java'
+$env:GIT_AUTHOR_DATE = '2026-01-01T10:00:00+01:00'; Commit $f2 '@LogFlow(flowId = "F2")'; G push -q origin dev
+G checkout -q -b feature/f2
+$env:GIT_AUTHOR_DATE = '2026-01-02T10:00:00+01:00'; Commit $f2 'f2-second'; Remove-Item Env:GIT_AUTHOR_DATE
+Run hourly; $mt = @((Head).pages.F2.mergeTables)
+Check 'merge table: stops at the last merged day' ($mt.Count -eq 1 -and $mt[0].date -eq '2026-01-01' -and $mt[0].dev -eq $yes -and $mt[0].release -eq '-')
+Check 'merge table: unmerged day left out' (@($mt | ForEach-Object { $_.date }) -notcontains '2026-01-02')
+G checkout -q dev; G merge -q --squash feature/f2; G commit -q -m 'squash f2'; G push -q origin dev; G checkout -q feature/f2
+Run hourly; $mt = @((Head).pages.F2.mergeTables); $today = (Get-Date).ToString('yyyy-MM-dd')
+Check 'merge table: squash merge counted' ($mt.Count -eq 1 -and $mt[0].date -eq $today -and $mt[0].dev -eq $yes)
+Run hourly; Check 'merge table: not repeated' (-not $In)
 
 # Guided setup, with the answers on stdin.
 Copy-Item "$env:SystemRoot\System32\where.exe" "$T\prof\.local\bin\claude.exe"

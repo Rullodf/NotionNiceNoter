@@ -36,7 +36,7 @@ La struttura è quella di `TEMPLATE`: stesse sezioni, stessi titoli, stesso ordi
 
 Copia dal template anche tag, colori e attributi di titoli e tabelle (`<h2 color>`, `<h3 color>`, `<table>`): le tabelle sono sempre `<table>`, mai con `|`. Quando crei una pagina impostala a tutta larghezza (`update_properties` con `full_width: true`). Una sezione è la stessa anche se il colore del titolo è diverso.
 
-- **Ticket e stato** vengono solo da `HEADER.pages[flusso]`: copiali identici. In `status` e `fluxcd` la chiave `release` è la colonna **Prod**. Non dedurre il ticket da branch, commit, codice o sessioni.
+- **Ticket, stato e tabelle di merge** vengono solo da `HEADER.pages[flusso]` (`ticket`, `status`, `mergeTables`): copiali identici. In `status` e `fluxcd` la chiave `release` è la colonna **Prod**. Non dedurre il ticket da branch, commit, codice o sessioni.
 - **Versione**: `HEADER.fluxcd.<ambiente>.tag`. Il `pom.xml` non conta.
 - **Endpoint esposto** (AKS): host del codice (di solito `swagger.env.url` in `application.yml`, con `application.env` = `APPLICATION_ENV`) + `SERVLET_CONTEXT_PATH` + path del controller. Solo per gli ambienti con `present: true`; prefisso da `fluxcd.<ambiente>.values`, mai dai default del codice.
 - **Endpoint chiamati** (AKS): il codice dice come, `fluxcd.<ambiente>.values` dice l'indirizzo (risolvi i `${VARIABILE}` di `application.yml`). Se l'ambiente ha `present: false` o la variabile non c'è: `No`. Se l'indirizzo viene da `APP_CONFIGURATION` (`${key...}`): `Da APP_CONFIGURATION`. Includi anche la chiamata che ottiene un token, se il flusso la usa. Non inventare indirizzi e non prenderli dai test.

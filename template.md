@@ -64,6 +64,11 @@ Solo l'indirizzo nelle celle, una colonna per ambiente. -->
 
 <h2 color="pink_bg">Modifiche fatte da me</h2>
 <!-- modo: aggiungi in alto, ma la voce di un giorno già presente va aggiornata. Solo modifiche dell'utente, mai dei colleghi. Voci per data (<h3 color="pink">AAAA-MM-GG</h3>, data del commit): cosa è cambiato nel comportamento e perché.
+TABELLE DI MERGE (modo: copia, da HEADER.pages[flusso].mergeTables): per ogni elemento, alla fine della voce del giorno `date` metti la tabella qui sotto; se quel giorno non ha una voce, usa la voce più recente con data precedente. Una tabella vale anche per tutte le voci più vecchie, quindi non ripeterla. Celle: "Sì" = green_bg, "No" = red_bg, "-" = nessun colore. Quando mergeTables cambia, sposta o togli le tabelle di merge che non corrispondono più. Nessun altro testo intorno.
+<table fit-page-width="true" header-row="true" header-column="true">
+<tr><td color="gray_bg">Portato fino a qui</td><td color="blue_bg">🔵 Dev</td><td color="orange_bg">🟠 Preprod</td><td color="purple_bg">🟣 Prod</td></tr>
+<tr><td color="gray_bg">Merge</td><td></td><td></td><td></td></tr>
+</table>
 Una sola voce per giorno, con l'effetto netto: il risultato a fine giornata rispetto all'inizio. Se lo stesso punto cambia più volte nello stesso giorno, riporta solo il valore finale (foo a 2, poi 5, poi 4 = "foo cambiato a 4"), senza i passaggi intermedi. Se la voce del giorno esiste già, riscrivi il punto interessato invece di aggiungerne un altro. Ciò che a fine giornata è tornato come all'inizio va tolto. Giorni diversi restano voci separate. -->
 
 <h2 color="red_bg">Punti di attenzione</h2>
