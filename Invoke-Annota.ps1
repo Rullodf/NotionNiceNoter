@@ -5,13 +5,15 @@ param(
     [switch]$Backfill,
     [switch]$DryRun,
     # Real run limited to one flow: ignores dryRun in config and leaves the state untouched.
-    [string]$TestFlow
+    [string]$TestFlow,
+    # Like -DryRun, but writes the payload (without sessions) to this file: reference for the Python rewrite.
+    [string]$SavePayload
 )
 . (Join-Path $PSScriptRoot 'Annota.Common.ps1')
 . (Join-Path $PSScriptRoot 'Annota.Flux.ps1')
 . (Join-Path $PSScriptRoot 'Annota.AppConfig.ps1')
 $cfg = Get-Config
-$dry = $DryRun -or ($cfg.dryRun -and -not $TestFlow)
+$dry = $DryRun -or $SavePayload -or ($cfg.dryRun -and -not $TestFlow)
 $RepoPath = (Resolve-Path -LiteralPath $RepoPath).ProviderPath.TrimEnd('\')
 $module = Split-Path $RepoPath -Leaf
 $isLib = $RepoPath -ieq $cfg.libPath
@@ -446,6 +448,7 @@ try {
     $state = $null
     if (Test-Path -LiteralPath $stateFile) { $state = Read-Json $stateFile }
     if (-not $state -and -not $Backfill) {
+        if ($SavePayload) { Write-Log "${module}: no state, nothing saved"; exit 0 }
         Write-Text $stateFile (@{ refs = $tips; transcriptUtc = $startedAt.ToString('o'); wipHash = '' ; context = @{} } | ConvertTo-Json -Depth 5)
         Write-Log "${module}: baseline recorded, nothing annotated"
         exit 0
@@ -667,7 +670,7 @@ try {
 
     if ($dry) {
         # Transcripts are only counted here: they must not be saved anywhere.
-        $preview = Join-Path $Base "out\$module-$Trigger.md"
+        $preview = if ($SavePayload) { $SavePayload } else { Join-Path $Base "out\$module-$Trigger.md" }
         $shown = $payload.Substring(0, $payload.Length - $talk.Length - [Environment]::NewLine.Length)
         Write-Text $preview ($shown + "[$($talk.Length) characters, not saved]")
         Write-Log "${module}: DRY RUN $Trigger commits=$($commits.Count) wip=$wipState flows=[$($touched -join ', ')] sessions=$($talk.Length) chars=$($payload.Length)"

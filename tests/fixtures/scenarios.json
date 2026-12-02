@@ -1,0 +1,22 @@
+[
+  { "name": "x-backfill", "repo": "api-x", "checkout": "feature/c", "trigger": "hourly", "backfill": true },
+  { "name": "x-incremental", "repo": "api-x", "checkout": "feature/c", "trigger": "hourly",
+    "state": { "refs": { "refs/remotes/origin/dev": "t/x-dev-a", "refs/heads/feature/c": "t/x-c-first" }, "drop": ["refs/remotes/origin/feature/b"] } },
+  { "name": "x-close-wip", "repo": "api-x", "checkout": "feature/c", "trigger": "close", "state": {},
+    "files": {
+      "src/main/java/flow/f3/F3Listener.java": "package flow.f3;\n\n@LogFlow(flowId = F3Listener.FLOW)\npublic class F3Listener {\n    static final String FLOW = \"F3_Manually\";\n    private CommonUtil util;\n    private int retries;\n    private F3Mapper mapper;\n    private boolean wipFlag;\n}\n",
+      "src/main/java/flow/f5/F5Job.java": "package flow.f5;\n\n@LogFlow(flowId = \"F5_Manually\")\npublic class F5Job {\n}\n",
+      "docs/note.md": "work in progress\n" } },
+  { "name": "x-context", "repo": "api-x", "checkout": "feature/c", "trigger": "hourly",
+    "state": { "context": { "F1": "stale", "F2": "stale", "F3": "stale" } } },
+  { "name": "x-nothing-new", "repo": "api-x", "checkout": "feature/c", "trigger": "hourly", "state": {}, "expect": "none" },
+  { "name": "x-shared-dirty", "repo": "api-x", "checkout": "dev", "trigger": "close", "backfill": true,
+    "files": { "README.txt": "api-x\n\nDirty on a shared branch.\n" } },
+  { "name": "x-testflow", "repo": "api-x", "checkout": "feature/c", "trigger": "hourly", "backfill": true, "testFlow": "F2" },
+  { "name": "x-limits", "repo": "api-x", "checkout": "feature/c", "trigger": "hourly", "backfill": true,
+    "config": { "maxDiffChars": 600, "maxSourceChars": 600, "maxFlowsPerFile": 4 } },
+  { "name": "x-noflux", "repo": "api-x", "checkout": "feature/c", "trigger": "hourly", "backfill": true,
+    "config": { "fluxPath": "", "appConfigPath": "", "jiraBrowseUrl": "" } },
+  { "name": "az-backfill", "repo": "api-az", "checkout": "feature/inv", "trigger": "hourly", "backfill": true },
+  { "name": "lib-backfill", "repo": "lib", "checkout": "feature/lib-local", "trigger": "hourly", "backfill": true }
+]

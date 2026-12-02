@@ -1,0 +1,4 @@
+# Reference data compared byte by byte: no line ending conversion.
+*.bundle binary
+payloads/*.md -text
+scenarios.json -text

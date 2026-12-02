@@ -86,8 +86,22 @@ Run hourly; Check 'Claude failure reported' ($Last -match 'ERROR')
 Remove-Item "$bin\fail"
 Run hourly; Check 'retries after a failure, uncommitted work cleared' ($In -match 'mio-due' -and $In -match '"cleared"')
 Commit $f ('accenti ' + [char]0xE0 + [char]0x20AC); Run hourly; Check 'UTF-8 intact' ($In.Contains('accenti ' + [char]0xE0 + [char]0x20AC) -or $In -match 'accenti \\u00e0')
+# -SavePayload: the payload is written without sessions, Claude is not called and the state does not move.
+Commit $f 'mio-salvato'
+$tdir = "$T\prof\.claude\projects\" + ((Resolve-Path -LiteralPath $R).ProviderPath.TrimEnd('\') -replace '[^A-Za-z0-9]', '-')
+New-Item -ItemType Directory $tdir -Force | Out-Null
+('{"type":"user","timestamp":"' + [datetime]::UtcNow.ToString('o') + '","message":{"content":"sessione-segreta"}}') | Out-File "$tdir\s.jsonl" -Encoding ascii
+$sf = (Get-ChildItem "$T\annota\state\api-x-*.json")[0].FullName; $st0 = [IO.File]::ReadAllText($sf)
+Remove-Item "$bin\in.txt" -ErrorAction SilentlyContinue
+$up = $env:USERPROFILE; $env:USERPROFILE = "$T\prof"
+$o = powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$T\annota\Invoke-Annota.ps1" -RepoPath $R -Trigger hourly -SavePayload "$T\saved.md"
+$env:USERPROFILE = $up; $script:Last = "$o"
+$sv = if (Test-Path "$T\saved.md") { [IO.File]::ReadAllText("$T\saved.md") } else { '' }
+Check 'save payload: written, Claude not called' ($sv -match 'mio-salvato' -and -not (Test-Path "$bin\in.txt"))
+Check 'save payload: sessions counted, not saved' ($sv -match '\[[1-9]\d* characters, not saved\]' -and $sv -notmatch 'sessione-segreta')
+Check 'save payload: state untouched' ([IO.File]::ReadAllText($sf) -eq $st0)
 Commit $f 'mio-tre'
-$m = New-Object Threading.Mutex($false, 'Local\Annota-Watcher')
+$m =New-Object Threading.Mutex($false, 'Local\Annota-Watcher')
 $env2 = $env:USERPROFILE; $env:USERPROFILE = "$T\prof"
 $j = 1..2 | ForEach-Object { Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$T\annota\Invoke-Annota.ps1`" -RepoPath `"$R`" -Trigger hourly" }
 $j | Wait-Process; $env:USERPROFILE = $env2
