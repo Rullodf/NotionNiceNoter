@@ -20,7 +20,8 @@ $isLib = $RepoPath -ieq $cfg.libPath
 if (-not $isLib -and $module -notlike $cfg.modulePattern) { Write-Log "${module}: not a module, skipped"; exit 0 }
 
 function Get-Tips {
-    $tips = @{}
+    # Ordered as for-each-ref lists them: the order reaches the payload.
+    $tips = [ordered]@{}
     foreach ($l in (Invoke-GitLines $RepoPath @('for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads', 'refs/remotes'))) {
         $sha, $ref = $l -split ' ', 2
         if ($ref -notmatch '^refs/remotes/[^/]+/HEAD$') { $tips[$ref] = $sha }
