@@ -55,6 +55,7 @@ The guided setup checks the requirements, writes `config.json`, installs the ski
 | `model`, `skill` | Claude model and skill name |
 | `notionParentPage` | ID of the Notion parent page |
 | `fluxPath`, `fluxRef`, `fluxOverlays` | FluxCD repository, ref to read, overlays per stage |
+| `appConfigPath`, `appConfigRef` | Liquibase repository that builds the `APP_CONFIGURATION` table, and the ref to read |
 | `jiraBrowseUrl` | Prefix of the ticket links |
 | `sharedBranches`, `ignoredBranches` | Branches per stage, branches to skip |
 | `pollSeconds`, `missesBeforeClose` | IntelliJ window polling |

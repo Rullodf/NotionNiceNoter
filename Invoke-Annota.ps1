@@ -9,6 +9,7 @@ param(
 )
 . (Join-Path $PSScriptRoot 'Annota.Common.ps1')
 . (Join-Path $PSScriptRoot 'Annota.Flux.ps1')
+. (Join-Path $PSScriptRoot 'Annota.AppConfig.ps1')
 $cfg = Get-Config
 $dry = $DryRun -or ($cfg.dryRun -and -not $TestFlow)
 $RepoPath = (Resolve-Path -LiteralPath $RepoPath).ProviderPath.TrimEnd('\')
@@ -249,6 +250,39 @@ function Get-MergeTables($flow, [string[]]$refs) {
         $t
     })
 }
+# Azure Functions: per stage, the base URL of the function app and the configuration, read from that stage's branch.
+function Get-AzureStages {
+    if ($null -ne $script:azureStages) { return $script:azureStages }
+    $res = [ordered]@{}
+    $names = @{ dev = 'dev'; preprod = 'preprod'; release = 'prod' }
+    foreach ($stage in $stageRefs.Keys) {
+        $ref = @($stageRefs[$stage])[0]
+        $envName = if ($cfg.fluxOverlays.$stage) { @($cfg.fluxOverlays.$stage)[0] } else { $names[$stage] }
+        $e = [ordered]@{ present = [bool]$ref; exposedBase = ''; values = [ordered]@{} }
+        if ($ref) {
+            $files = @(Invoke-GitLines $RepoPath @('ls-tree', '-r', '--name-only', $ref) -Soft)
+            $appHost = ''
+            $swagger = @($files | Where-Object { $_ -like "src/main/resources/swagger/$envName/*.y*ml" })[0]
+            if ($swagger -and (Invoke-GitText $RepoPath @('show', "${ref}:$swagger") -Soft) -match '(?m)^\s*-\s*url:\s*(https?://\S+)') { $appHost = $Matches[1].TrimEnd('/') }
+            elseif ((Invoke-GitText $RepoPath @('show', "${ref}:pom.xml") -Soft) -match '<functionAppName>([^<]+)</functionAppName>') {
+                $appHost = 'https://' + ($Matches[1].Trim() -replace '\$\{env\}', $envName) + '.azurewebsites.net'
+            }
+            # host.json routePrefix, "api" when missing.
+            $prefix = 'api'
+            if ((Invoke-GitText $RepoPath @('show', "${ref}:host.json") -Soft) -match '"routePrefix"\s*:\s*"([^"]*)"') { $prefix = $Matches[1].Trim('/') }
+            if ($appHost) { $e.exposedBase = (@($appHost, $prefix) | Where-Object { $_ }) -join '/' }
+            foreach ($f in @('src/main/resources/application.properties', "src/main/resources/application-$envName.properties")) {
+                if ($files -notcontains $f) { continue }
+                foreach ($l in ((Invoke-GitText $RepoPath @('show', "${ref}:$f") -Soft) -split "`r?`n")) {
+                    if ($l -match '^\s*([^#!\s=:][^=:\s]*)\s*[=:]\s*(.*)$') { $e.values[$Matches[1]] = $Matches[2].Trim() }
+                }
+            }
+        }
+        $res[$stage] = $e
+    }
+    $script:azureStages = $res
+    $res
+}
 # Java sources of a ref ('' = working tree), read in one git call.
 function Get-JavaSources([string]$ref) {
     $res = @{}
@@ -261,30 +295,7 @@ function Get-JavaSources([string]$ref) {
     }
     if ($sourceCache.Contains($ref)) { return $sourceCache[$ref] }
     $files = @(Invoke-GitLines $RepoPath @('ls-tree', '-r', '--name-only', $ref, '--', 'src/main') -Soft | Where-Object { $_ -like '*.java' })
-    if ($files.Count) {
-        $psi = New-Object Diagnostics.ProcessStartInfo 'git.exe', 'cat-file --batch'
-        $psi.WorkingDirectory = $RepoPath; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
-        $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-        $psi.EnvironmentVariables['GIT_OPTIONAL_LOCKS'] = '0'
-        $p = [Diagnostics.Process]::Start($psi)
-        $ms = New-Object IO.MemoryStream
-        $copy = $p.StandardOutput.BaseStream.CopyToAsync($ms)
-        $err = $p.StandardError.ReadToEndAsync()
-        $w = New-Object IO.StreamWriter($p.StandardInput.BaseStream, $Utf8)
-        foreach ($f in $files) { $w.Write("${ref}:$f`n") }
-        $w.Close()
-        $copy.Wait(); $p.WaitForExit(); [void]$err.Result
-        # Sizes are in bytes: decode each blob on its own.
-        $bytes = $ms.ToArray(); $pos = 0; $i = 0
-        while ($pos -lt $bytes.Length -and $i -lt $files.Count) {
-            $nl = [Array]::IndexOf($bytes, [byte]10, $pos)
-            if ($nl -lt 0) { break }
-            $head = ([Text.Encoding]::ASCII.GetString($bytes, $pos, $nl - $pos)) -split ' '
-            $pos = $nl + 1
-            if ($head[1] -eq 'blob') { $size = [int]$head[2]; $res[$files[$i]] = $Utf8.GetString($bytes, $pos, $size); $pos += $size + 1 }
-            $i++
-        }
-    }
+    $res = Read-GitBlobs $RepoPath $ref $files
     $sourceCache[$ref] = $res
     $res
 }
@@ -515,11 +526,13 @@ try {
     $wipState = if ($newWip -eq $oldWip) { 'unchanged' } elseif ($newWip) { 'changed' } else { 'cleared' }
 
     # Data shown on each page that can change without commits: ticket, status, overlays.
-    $pages = [ordered]@{}; $flux = $null; $script:myCommits = $null; $stageSets = @{}; $context = @{}; $contextChanged = @()
+    $pages = [ordered]@{}; $flux = $null; $script:myCommits = $null; $script:azureStages = $null; $stageSets = @{}; $context = @{}; $contextChanged = @()
     if ($state.context) { foreach ($p in $state.context.PSObject.Properties) { $context[$p.Name] = [string]$p.Value } }
     $dataOnly = -not $commits.Count -and $wipState -eq 'unchanged'
     if (-not $isLib -and (-not $dataOnly -or $context.Count)) {
         $flux = Get-FluxStages $cfg $module
+        $appCfg = $null
+        try { $appCfg = Get-AppConfig $cfg $module } catch { Write-Log "${module}: integration common data not read: $($_.Exception.Message)" }
         $flows = @(Find-Flows (@($touchedRefs) + $sharedRefs) ([bool]$wip))
         $inStage = @{}
         foreach ($stage in $stageRefs.Keys) { $inStage[$stage] = @($stageRefs[$stage] | ForEach-Object { Find-Flows @($_) $false -NamesOnly } | ForEach-Object { $_.name }) }
@@ -537,9 +550,34 @@ try {
             $links = @([regex]::Matches([string]$tickets[$flow.name], '\b[A-Z][A-Z0-9_]*-\d+\b') | ForEach-Object { if ($cfg.jiraBrowseUrl) { "[$($_.Value)]($($cfg.jiraBrowseUrl)$($_.Value))" } else { $_.Value } })
             $pages[$flow.name] = [ordered]@{ platform = $platforms[$flow.name]; ticket = $(if ($links.Count) { $links -join ', ' } else { 'UNKNOWN' }); status = $stages
                 mergeTables = @(Get-MergeTables $flow (@($touchedRefs) + $sharedRefs)) }
+            if ($appCfg) {
+                # APP_CONFIGURATION keys this flow reads ("key." + the property name), with the same filter as the FluxCD values.
+                $ac = [ordered]@{}
+                foreach ($s in $appCfg.PSObject.Properties) {
+                    $vals = [ordered]@{}
+                    foreach ($p in $s.Value.PSObject.Properties) {
+                        if ((Test-FluxValue $p.Name $p.Value) -and @(Get-KeyFlows ($p.Name -replace '^key\.', '')) -contains $flow.name) { $vals[$p.Name] = $p.Value }
+                    }
+                    $ac[$s.Name] = $vals
+                }
+                $pages[$flow.name].appConfig = $ac
+            }
+            if ($platforms[$flow.name] -eq 'Azure Functions') {
+                # Only the addresses this flow's code reads, with the same filter as the FluxCD values.
+                $azure = [ordered]@{}
+                foreach ($s in (Get-AzureStages).GetEnumerator()) {
+                    $vals = [ordered]@{}
+                    foreach ($k in $s.Value.values.Keys) {
+                        if ((Test-FluxValue $k $s.Value.values[$k]) -and @(Get-KeyFlows $k) -contains $flow.name) { $vals[$k] = $s.Value.values[$k] }
+                    }
+                    $azure[$s.Key] = [ordered]@{ present = $s.Value.present; exposedBase = $s.Value.exposedBase; values = $vals }
+                }
+                $pages[$flow.name].azure = $azure
+            }
         }
         # Without fluxcd the comparison would be meaningless.
-        if ($flux) {
+        # Configured but unreadable data must not look like a change.
+        if ($flux -and ($appCfg -or -not $cfg.appConfigPath)) {
             $fluxJson = $flux | ConvertTo-Json -Depth 5 -Compress
             $hashes = @{}
             foreach ($n in $pages.Keys) { $hashes[$n] = Get-Hash (($pages[$n] | ConvertTo-Json -Depth 5 -Compress) + $fluxJson) }
@@ -648,7 +686,7 @@ try {
     if ($r.Code -ne 0 -or $r.Out.TrimEnd() -notmatch '(?m)^ANNOTA_OK\s*\z') {
         throw "claude failed (exit $($r.Code)): $(Limit-Text ($r.Out + $r.Err).Trim() 500)"
     }
-    if ($flux) { foreach ($n in $annotated) { if ($hashes[$n]) { $context[$n] = $hashes[$n] } } }
+    if ($flux -and $hashes) { foreach ($n in $annotated) { if ($hashes[$n]) { $context[$n] = $hashes[$n] } } }
     if ($TestFlow) {
         # The page now exists: follow its data from here on.
         if ($state) { $state | Add-Member -NotePropertyName context -NotePropertyValue $context -Force; Write-Text $stateFile ($state | ConvertTo-Json -Depth 5) }

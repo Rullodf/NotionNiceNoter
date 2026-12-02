@@ -25,6 +25,8 @@ DEFAULTS = {
     "fluxPath": "",
     "fluxRef": "origin/main",
     "fluxOverlays": {"dev": ["dev"], "preprod": ["preprod", "pre"], "release": ["prod"]},
+    "appConfigPath": "",
+    "appConfigRef": "origin/main",
     "jiraBrowseUrl": "",
     "sharedBranches": {"dev": ["dev", "develop"], "preprod": ["preprod"], "release": ["release"]},
     "ignoredBranches": ["main", "master"],
@@ -134,6 +136,10 @@ def configure():
     cfg["fluxPath"] = ask("FluxCD repository (optional, only read)", cfg["fluxPath"], optional_repo, "Not a git repository")
     if cfg["fluxPath"]:
         cfg["fluxRef"] = ask("FluxCD ref to read", cfg["fluxRef"], lambda v: v and not v.startswith("-"), "A ref is required")
+    print("  The Liquibase repository of the APP_CONFIGURATION table resolves ${key...} addresses.")
+    cfg["appConfigPath"] = ask("Integration common data repository (optional, only read)", cfg["appConfigPath"], optional_repo, "Not a git repository")
+    if cfg["appConfigPath"]:
+        cfg["appConfigRef"] = ask("Integration common data ref to read", cfg["appConfigRef"], lambda v: v and not v.startswith("-"), "A ref is required")
     cfg["jiraBrowseUrl"] = jira_prefix(ask("Jira site, e.g. https://example.atlassian.net (optional)", cfg["jiraBrowseUrl"],
                                            lambda v: not v or re.fullmatch(r"https://[^/\s]+(/\S*)?", v), "Must start with https://"))
     cfg["dryRun"] = ask_yes_no("Preview mode? (no Claude calls, nothing written to Notion)", bool(cfg["dryRun"]))

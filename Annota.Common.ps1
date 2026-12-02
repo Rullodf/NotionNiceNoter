@@ -86,6 +86,33 @@ function Get-ModuleRepos($cfg) {
     }
     $found.ToArray()
 }
+# Files of a ref in one git call. Sizes are in bytes, so each blob is decoded on its own.
+function Read-GitBlobs([string]$repo, [string]$ref, [string[]]$files) {
+    $res = @{}
+    if (-not $files.Count) { return $res }
+    $psi = New-Object Diagnostics.ProcessStartInfo 'git.exe', 'cat-file --batch'
+    $psi.WorkingDirectory = $repo; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.EnvironmentVariables['GIT_OPTIONAL_LOCKS'] = '0'
+    $p = [Diagnostics.Process]::Start($psi)
+    $ms = New-Object IO.MemoryStream
+    $copy = $p.StandardOutput.BaseStream.CopyToAsync($ms)
+    $err = $p.StandardError.ReadToEndAsync()
+    $w = New-Object IO.StreamWriter($p.StandardInput.BaseStream, $Utf8)
+    foreach ($f in $files) { $w.Write("${ref}:$f`n") }
+    $w.Close()
+    $copy.Wait(); $p.WaitForExit(); [void]$err.Result
+    $bytes = $ms.ToArray(); $pos = 0; $i = 0
+    while ($pos -lt $bytes.Length -and $i -lt $files.Count) {
+        $nl = [Array]::IndexOf($bytes, [byte]10, $pos)
+        if ($nl -lt 0) { break }
+        $head = ([Text.Encoding]::ASCII.GetString($bytes, $pos, $nl - $pos)) -split ' '
+        $pos = $nl + 1
+        if ($head[1] -eq 'blob') { $size = [int]$head[2]; $res[$files[$i]] = $Utf8.GetString($bytes, $pos, $size); $pos += $size + 1 }
+        $i++
+    }
+    $res
+}
 function Limit-Text([string]$text, [int]$max, [switch]$KeepEnd) {
     if ($text.Length -le $max) { return $text }
     if ($KeepEnd) { return "[...truncated...]`n" + $text.Substring($text.Length - $max) }

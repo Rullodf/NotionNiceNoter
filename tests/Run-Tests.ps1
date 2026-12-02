@@ -11,6 +11,7 @@ Copy-Item "$repo\skill\SKILL.md" "$T\annota\skill"
 Set-Content "$T\annota\Install-Annota.ps1" "throw 'not in the sandbox'"
 $c = [ordered]@{ dryRun = $false; root = "$T\root"; modulePattern = 'api-*'; libPath = "$T\root\lib"; model = 'stub'; skill = 'annota'
   notionParentPage = '00000000-0000-0000-0000-000000000000'; fluxPath = "$T\flux"; fluxRef = 'origin/main'
+  appConfigPath = ''; appConfigRef = 'main'
   fluxOverlays = @{ dev = @('dev'); preprod = @('preprod', 'pre'); release = @('prod') }; jiraBrowseUrl = 'https://jira.example.com/browse/'
   sharedBranches = [ordered]@{ dev = @('dev', 'develop'); preprod = @('preprod'); release = @('release') }; ignoredBranches = @('main', 'master')
   claudeTimeoutSeconds = 60; maxDiffChars = 120000; maxSourceChars = 80000; maxTranscriptChars = 20000 }
@@ -198,6 +199,42 @@ Check 'configuration: key read by the flow' ((FlowOf 'edi-config') -eq '"ERP_5_E
 Check 'branch: only flow of the branch' ((FlowOf 'edi-docs') -eq '"ERP_5_Edi"')
 G checkout -q dev; Put-Code 'src/main/resources/application-other.properties' "other.key=z`n"; Save 'other-config'; G push -q origin dev
 Run hourly; Check 'configuration: unknown key on dev stays unclassified' ((FlowOf 'other-config') -eq '"Da classificare"')
+G merge -q --no-edit feature/edi
+Put-Code 'pom.xml' '<project><properties><functionAppName>edi-func-${env}-we</functionAppName></properties></project>'
+Put-Code 'src/main/resources/application.properties' "edi.5.auth.user=c`nedi.5.auth.password=segretissima`nedi.5.web.host=https://edi.example.com`nother.key=z`n"
+Put-Code 'src/main/resources/application-dev.properties' "edi.5.web.host=https://edi-dev.example.com`nspring.datasource.host=db.example.com`n"
+Save 'azure-config'; G push -q origin dev
+Run hourly; $az = (Head).pages.ERP_5_Edi.azure
+Check 'azure: exposed base from pom.xml' ($az.dev.exposedBase -eq 'https://edi-func-dev-we.azurewebsites.net/api' -and $az.dev.present)
+Check 'azure: environment value wins, secrets and databases left out' ($az.dev.values.'edi.5.web.host' -eq 'https://edi-dev.example.com' -and -not (@($az.dev.values.PSObject.Properties.Name) -match 'password|datasource'))
+Check 'azure: stage without branch' ($az.release.present -eq $false -and -not $az.release.exposedBase)
+
+# APP_CONFIGURATION from a Liquibase repository: contexts, ignore, include order, update, rename, delete.
+$CM = "$T\common"; git init -q $CM 2>$null; $o = $script:R; $script:R = $CM
+$lb = 'src/main/resources/database/changelog'
+Put-Code "$lb\changelog-master.xml" "<databaseChangeLog><!-- <include file=`"/database/changelog/x.xml`"/> --><include file=`"/database/changelog/app-dev.xml`" context=`"dev`"/><include file=`"/database/changelog/app-prod.xml`" context=`"prod`"/></databaseChangeLog>"
+Put-Code "$lb\app-dev.xml" @"
+<databaseChangeLog>
+<changeSet id="1" author="a" context="dev"><sql>INSERT INTO DATA_COMMON.APP_CONFIGURATION ([resource-group], module, [consumer-source], [key], value) VALUES (N'rg', N'old-name', N'default', N'key.edi.5.web.path', N'/v1/old'), ('rg', 'old-name', 'default', 'key.edi.5.auth.password', 'segretissima');</sql></changeSet>
+<changeSet id="2" author="a" context="dev"><sql>UPDATE DATA_COMMON.APP_CONFIGURATION SET module = 'api-x' WHERE module = 'old-name';
+UPDATE DATA_COMMON.APP_CONFIGURATION SET value = '/v1/it''s-new' WHERE [key] = 'key.edi.5.web.path' AND module = 'api-x';</sql></changeSet>
+<changeSet id="3" author="a" context="dev" ignore="true"><sql>UPDATE DATA_COMMON.APP_CONFIGURATION SET value = 'ignored' WHERE [key] = 'key.edi.5.web.path';</sql></changeSet>
+<changeSet id="4" author="a" context="prod"><sql>UPDATE DATA_COMMON.APP_CONFIGURATION SET value = 'wrong context' WHERE module = 'api-x';</sql></changeSet>
+<changeSet id="5" author="a" context="dev"><sql>INSERT INTO DATA_COMMON.APP_CONFIGURATION ([resource-group], module, [consumer-source], [key], value) VALUES ('rg', 'api-x', 'default', 'key.edi.5.web.host', 'https://gone');
+DELETE FROM DATA_COMMON.APP_CONFIGURATION WHERE [key] = 'key.edi.5.web.host';
+UPDATE DATA_COMMON.APP_CONFIGURATION SET value = REPLACE(value, 'a', 'b') WHERE module = 'api-x';</sql></changeSet>
+</databaseChangeLog>
+"@
+Put-Code "$lb\app-prod.xml" '<databaseChangeLog/>'
+G add -A; G commit -q -m lb; $script:R = $o
+$k = [IO.File]::ReadAllText("$T\annota\config.json") | ConvertFrom-Json; $k.appConfigPath = $CM; $k | ConvertTo-Json -Depth 5 | Out-File "$T\annota\config.json" -Encoding ascii
+Put-Code 'src/main/java/util/EdiUtil.java' 'class EdiUtil { @Value("${edi.5.auth.user}") String user; @Value("${edi.5.web.path}") String path; }'; Save 'edi-path'; G push -q origin dev
+Run hourly; $ac = (Head).pages.ERP_5_Edi.appConfig
+Check 'app config: replayed in order, renamed module, quotes' ($ac.dev.'key.edi.5.web.path' -eq "/v1/it's-new")
+Check 'app config: deleted row gone, secrets left out' (-not $ac.dev.'key.edi.5.web.host' -and $In -notmatch 'segretissima')
+Check 'app config: other environment untouched' (@($ac.release.PSObject.Properties).Count -eq 0)
+Check 'app config: unsupported SQL logged, not guessed' ((Get-Content "$T\annota\logs\*.log" -Raw) -match 'statements not understood' -and $In -notmatch 'REPLACE')
+Run hourly; Check 'app config: cached, not repeated' (-not $In -and (Test-Path "$T\annota\state\appconfig.json"))
 
 # Guided setup, with the answers on stdin.
 Copy-Item "$env:SystemRoot\System32\where.exe" "$T\prof\.local\bin\claude.exe"
@@ -215,7 +252,7 @@ function Cfg { [IO.File]::ReadAllText("$T\annota\config.json") | ConvertFrom-Jso
 $id = '0123456789abcdef0123456789abcdef'
 Remove-Item "$T\annota\config.json", "$T\annota\flows.json"
 # Invalid folder, page and answer first: each must be asked again. No scheduled tasks are registered.
-$code = Setup @("$T\missing", "$T\root", '', '', 'no page here', "https://www.notion.so/My-page-${id}?v=1", '', 'https://jira.example.com/', 'y', 'y', 'n', 'n')
+$code = Setup @("$T\missing", "$T\root", '', '', 'no page here', "https://www.notion.so/My-page-${id}?v=1", '', '', 'https://jira.example.com/', 'y', 'y', 'n', 'n')
 $k = Cfg
 Check 'setup: new configuration' ($code -eq 0 -and $k.root -eq "$T\root" -and $k.dryRun -eq $true -and $k.libPath -eq '' -and $k.fluxPath -eq '')
 Check 'setup: page ID from the link' ($k.notionParentPage -eq '01234567-89ab-cdef-0123-456789abcdef')
@@ -224,14 +261,14 @@ Check 'setup: lists stay lists' ($k.fluxOverlays.dev -is [array] -and @($k.share
 Check 'setup: flows.json created' (Test-Path "$T\annota\flows.json")
 $sk = "$T\prof\.claude\skills\annota\SKILL.md"; Set-Content $sk 'mine'
 $k.maxDiffChars = 5; $k | ConvertTo-Json -Depth 5 | Out-File "$T\annota\config.json" -Encoding ascii
-$code = Setup @('', '', '', '', "$T\flux", '', '', 'n', 'y', 'n', 'n'); $k = Cfg
+$code = Setup @('', '', '', '', "$T\flux", '', '', '', 'n', 'y', 'n', 'n'); $k = Cfg
 Check 'setup: run again keeps the values' ($code -eq 0 -and $k.maxDiffChars -eq 5 -and $k.root -eq "$T\root" -and $k.jiraBrowseUrl -eq 'https://jira.example.com/browse/')
 Check 'setup: changed values applied' ($k.fluxPath -eq "$T\flux" -and $k.dryRun -eq $false)
 Check 'setup: different skill kept' ((Get-Content $sk) -eq 'mine')
-$code = Setup @('', '', '', '', '-', '', '', 'y', 'y', 'n')
+$code = Setup @('', '', '', '', '-', '', '', '', 'y', 'y', 'n')
 Check 'setup: skill replaced with a backup' ((Cfg).fluxPath -eq '' -and (Get-Content "$sk.bak") -eq 'mine' -and (Get-Content $sk -TotalCount 1) -eq '---')
 $before = [IO.File]::ReadAllText("$T\annota\config.json")
-$code = Setup @('', 'other-*', '', '', '', '', 'y', 'n')
+$code = Setup @('', 'other-*', '', '', '', '', '', 'y', 'n')
 Check 'setup: refusing saves nothing' ($code -eq 1 -and [IO.File]::ReadAllText("$T\annota\config.json") -eq $before)
 $ch = "$repo\skill\SKILL.md"; Check 'template and skill present' ((Test-Path $ch) -and (Test-Path "$repo\template.md"))
 Check 'scripts are ASCII' (-not (Get-ChildItem "$repo\*.ps1", "$repo\install.py", "$repo\uninstall.py", "$repo\tests\*.ps1" | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '[^\x00-\x7F]' }))

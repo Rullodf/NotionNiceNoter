@@ -7,7 +7,7 @@ function Get-FluxText($cfg, [string]$file) { Invoke-GitText $cfg.fluxPath @('sho
 function Test-FluxValue([string]$key, [string]$value) {
     if (-not $value) { return $false }
     if ($key -notmatch 'URL|URI|HOST|PATH|ENDPOINT|SHARE|FILENAME|CRON|ENABLED|^APPLICATION_ENV$') { return $false }
-    if ($key -match 'SQL|JDBC|REDIS|PASSW|SECRET|CREDENTIAL|CONNECTION|USER|_KEY|APIKEY|OCP|OTEL') { return $false }
+    if ($key -match 'SQL|JDBC|DATASOURCE|REDIS|PASSW|SECRET|CREDENTIAL|CONNECTION|USER|_KEY|APIKEY|OCP|OTEL') { return $false }
     if ($key -match 'TOKEN' -and $key -notmatch '_(URL|URI|PATH)$') { return $false }
     if ($value -match '^jdbc:|AccountKey|SharedAccess|://[^/\s]*:[^/\s]*@|://[^/\s]*@|[?&;](sig|code|key|token|password|pwd|secret|subscription-key|api[_-]?key)=') { return $false }
     $true
