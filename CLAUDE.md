@@ -37,7 +37,7 @@ The scheduled tasks run these same files: an edit is live at the next run. `Watc
 
 Responsibilities are split: scripts decide facts, `template.md` the page structure, and `skill\SKILL.md` the fixed rules. Claude runs the copy in `~\.claude\skills\annota`: after editing the skill run `python install.py`, or copy it. Renaming a HEADER key or section requires updating the skill too.
 
-`install.py` is the guided setup (standard library only). `find_repos` mirrors `Get-ModuleRepos`: change them together. Task registration is delegated to `Install-Annota.ps1`.
+`install.py` and `uninstall.py` are the guided setup and removal (standard library only). `find_repos` mirrors `Get-ModuleRepos`: change them together. Task registration is delegated to `Install-Annota.ps1`. `uninstall.py` removes only the tasks whose action points to this folder, which keeps the tests away from a real installation.
 
 ## Constraints
 

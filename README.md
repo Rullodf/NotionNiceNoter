@@ -33,7 +33,7 @@ Flow names come from the code: `@LogFlow(flowId)` (AKS) and `@FunctionName` (Azu
 ## Requirements
 
 - Windows, Windows PowerShell 5.1, Git
-- Python 3.9 or later, only for the guided setup and the tests
+- Python 3.9 or later, only for setup, uninstall and the tests
 - Claude Code in `~\.local\bin\claude.exe`, logged in, with the Notion connector
 - IntelliJ IDEA for the close trigger
 
@@ -73,8 +73,8 @@ The guided setup checks the requirements, writes `config.json`, installs the ski
 # Run the tests (throwaway repositories, no Claude calls)
 .\tests\Run-Tests.ps1
 
-# Remove the scheduled tasks
-.\Uninstall-Annota.ps1
+# Remove the scheduled tasks; asks before removing the skill and the local data
+python uninstall.py
 ```
 
 To change the pages, edit `template.md`: it is read at every run. Pages that already exist need a migration when sections are renamed or removed.
