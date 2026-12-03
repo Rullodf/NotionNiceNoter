@@ -15,7 +15,8 @@ def main():
     repos = [str(r) for r in config.module_repos(cfg)] + ([cfg["libPath"]] if cfg.get("libPath") else [])
     for r in repos:
         subprocess.run([sys.executable, str(BASE / "annota_run.py"), r, "--trigger", "hourly"], cwd=str(BASE),
-                       creationflags=CREATE_NO_WINDOW, stdin=subprocess.DEVNULL)
+                       creationflags=CREATE_NO_WINDOW,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return 0
 
 

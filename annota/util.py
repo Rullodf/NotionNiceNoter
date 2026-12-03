@@ -100,8 +100,12 @@ def write_log(message, base=BASE):
             break
         except OSError:
             time.sleep(0.1)
-    if sys.stdout is not None:  # None under pythonw.exe, as the scheduled tasks run
-        print(line, flush=True)
+    # Under pythonw.exe stdout is None or an invalid handle: the line is already in the file.
+    try:
+        if sys.stdout is not None:
+            print(line, flush=True)
+    except (OSError, ValueError):
+        sys.stdout = None  # not even at exit, or the run would end with code 120
 
 
 def as_list(value):

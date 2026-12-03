@@ -62,3 +62,23 @@ class CultureSortTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LogWithoutConsoleTest(unittest.TestCase):
+    def test_closed_output(self):
+        """As the hourly task runs: pythonw.exe gives its runs a pipe nobody reads. Logging must not fail."""
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tests.helpers import REPO
+        tmp = tempdir(self)
+        pythonw = str(Path(sys.executable).with_name("pythonw.exe"))
+        child = (f"import sys; sys.path.insert(0, {str(REPO)!r}); from annota.util import write_log; "
+                 f"write_log('one', {str(tmp)!r}); write_log('two', {str(tmp)!r})")
+        p = subprocess.Popen([pythonw, "-c", child], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p.stdout.close()
+        p.stderr.close()
+        self.assertEqual(p.wait(60), 0)
+        log = "".join(f.read_text(encoding="utf-8") for f in (tmp / "logs").glob("*.log"))
+        self.assertIn("one", log)
+        self.assertIn("two", log)
