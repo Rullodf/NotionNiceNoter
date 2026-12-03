@@ -1,5 +1,5 @@
-"""The Python version must write the same payloads as the PowerShell one: tests/fixtures/payloads, made by
-Save-Golden.ps1. Each case of scenarios.json is set up the same way and compared byte for byte."""
+"""The Python version must write the same payloads as the PowerShell one: tests/fixtures/payloads, recorded
+with the PowerShell version. Each case of scenarios.json is set up the same way and compared byte for byte."""
 import json
 import re
 import shutil
@@ -26,7 +26,7 @@ def config(case_dir, tmp):
 
 
 def prepare(case, tmp, base):
-    """Sets up one case as Save-Golden.ps1 does; returns the repository path."""
+    """Sets up one case as the PowerShell recording did; returns the repository path."""
     case_dir = tmp / "root" / case["name"]
     repo = clone(case["repo"], case_dir / case["repo"])
     git(repo, "checkout", "-q", case["checkout"])

@@ -2,7 +2,7 @@ import json
 import unittest
 
 from annota import config
-from tests.helpers import run_powershell, tempdir
+from tests.helpers import tempdir
 
 
 class LoadTest(unittest.TestCase):
@@ -35,7 +35,6 @@ class ModuleReposTest(unittest.TestCase):
         names = [p.name for p in config.module_repos(cfg)]
         # Top level first (case ignored), then deeper; nothing below a repository or past 4 levels.
         self.assertEqual(names, ["API-b", "api-c", "api-a", "api-deep"])
-        self.assertEqual(names, run_powershell("@(Get-ModuleRepos $cfg | ForEach-Object { Split-Path $_ -Leaf })", cfg, d / "ps"))
 
     def test_no_root(self):
         self.assertEqual(config.module_repos({"root": "", "modulePattern": "api-*"}), [])

@@ -3,7 +3,7 @@ import unittest
 
 from annota import appconfig
 from annota.util import CIDict, culture_sorted
-from tests.helpers import clone, git, ordered, run_powershell, sandbox_git, tempdir
+from tests.helpers import clone, git, ordered, powershell, sandbox_git, tempdir
 
 T = "DATA_COMMON.APP_CONFIGURATION"
 INS = f"INSERT INTO {T} ([resource-group], module, [consumer-source], [key], value) VALUES"
@@ -51,15 +51,10 @@ class SqlTest(unittest.TestCase):
         self.assertEqual(stats, {"applied": 9, "skipped": 7})
 
     def test_same_as_powershell(self):
-        d = tempdir(self)
+        expected = powershell("apply_sql")
         for i, sql in enumerate([SQL, f"UPDATE {T} SET", f"{INS} ('a'", "DELETE FROM", f"UPDATE {T} SET value = N'multi\nline' WHERE module = 'api-x'"]):
             rows, stats = self.apply(SQL + sql if i else sql)
-            ps = run_powershell(
-                "$rows = New-Object Collections.Generic.List[object]; $st = @{ applied = 0; skipped = 0 }; "
-                "Invoke-AppConfigSql $cfg.sql $rows $st; [ordered]@{ applied = $st.applied; skipped = $st.skipped; "
-                "rows = @($rows | ForEach-Object { $h = $_; $o = [ordered]@{}; foreach ($k in ($h.Keys | Sort-Object)) { $o[$k] = $h[$k] }; $o }) }",
-                {"sql": SQL + sql if i else sql}, d / f"ps{i}")
-            self.assertEqual(ordered({"applied": stats["applied"], "skipped": stats["skipped"], "rows": sorted_rows(rows)}), ps, i)
+            self.assertEqual(ordered({"applied": stats["applied"], "skipped": stats["skipped"], "rows": sorted_rows(rows)}), expected[i], i)
 
 
 class ContextTest(unittest.TestCase):
@@ -143,8 +138,7 @@ class ReadTest(unittest.TestCase):
     def test_same_as_powershell(self):
         for module in ("api-x", "api-az", "api-none"):
             py = appconfig.read(self.cfg, module, self.base("py-" + module))
-            ps = run_powershell(f"Get-AppConfig $cfg '{module}'", self.cfg, self.tmp / ("ps-" + module))
-            self.assertEqual(ordered(py), ps, module)
+            self.assertEqual(ordered(py), powershell("app_config")[module], module)
 
 
 if __name__ == "__main__":

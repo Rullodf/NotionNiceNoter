@@ -61,7 +61,7 @@ def jira_prefix(site):
 
 
 def find_repos(folder, pattern, depth=0):
-    """Same rules as Get-ModuleRepos in Annota.Common.ps1."""
+    """Same rules as config.module_repos."""
     found = []
     try:
         children = sorted(p for p in Path(folder).iterdir() if p.is_dir())
@@ -181,7 +181,7 @@ def main():
     install_skill(cfg["skill"])
     print("\n4/5 Jira tickets in chat")
     print("  To let Claude Code link a ticket when you mention it, add this to ~\\.claude\\CLAUDE.md:")
-    print(f"    When I give you the Jira ticket of a flow, run: & '{BASE / 'Set-Ticket.ps1'}' -Module <repository> -Flow <flow> -Ticket <key>")
+    print(f"    When I give you the Jira ticket of a flow, run: python '{BASE / 'set_ticket.py'}' --module <repository> --flow <flow> --ticket <key>")
     print("\n5/5 Scheduled tasks")
     register_tasks()
     print("\nDone. The first run of each repository only records its starting point.")

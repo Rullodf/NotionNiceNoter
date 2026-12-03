@@ -1,7 +1,9 @@
+import json
+import subprocess
 import unittest
 
 from annota.util import CIDict, as_list, culture_sorted, dotnet_escape, like, read_json, write_text
-from tests.helpers import run_powershell, tempdir
+from tests.helpers import tempdir
 
 
 class CIDictTest(unittest.TestCase):
@@ -55,8 +57,12 @@ class CultureSortTest(unittest.TestCase):
         items = ["b", "A", "a-b", "ab", "_x", "a_b", "B1", "b10", "b2", "SOAP_URL", "SERVLET_CONTEXT_PATH",
                  "BASE_URL", "base.url", "Z", "e", "è", "CRON_F2", "x-y", "xy", "x.y", "1a", "10", "9"]
         d = tempdir(self)
-        ps_list = "@(" + ", ".join("'" + i + "'" for i in items) + ")"
-        expected = run_powershell(f"@({ps_list} | Sort-Object)", {}, d / "ps")
+        (d / "in.json").write_text(json.dumps(items), encoding="ascii")
+        script = d / "sort.ps1"
+        script.write_text(f"$v = @(([IO.File]::ReadAllText('{d}\\in.json') | ConvertFrom-Json) | Sort-Object)\n"
+                          f"[IO.File]::WriteAllText('{d}\\out.json', (ConvertTo-Json -InputObject $v -Compress))\n", encoding="ascii")
+        subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], check=True, capture_output=True)
+        expected = json.loads((d / "out.json").read_text(encoding="utf-8-sig"))
         self.assertEqual(culture_sorted(items), expected)
 
 

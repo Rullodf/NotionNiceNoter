@@ -1,8 +1,8 @@
-"""End to end on throwaway repositories, as tests/Run-Tests.ps1 does for the PowerShell version.
+"""End to end on throwaway repositories, ported from the tests of the PowerShell version.
 
 Claude is replaced by a stub: nothing reaches Notion. Every check depends on the steps before it, so the
 checks run in order inside one test and all failures are reported at the end. Each run is a separate process.
-The checks on Set-Ticket, the guided setup and the scheduled tasks are still in Run-Tests.ps1.
+Set-Ticket, the guided setup and the scheduled tasks are in test_set_ticket, test_install and test_tasks.
 """
 import json
 import os

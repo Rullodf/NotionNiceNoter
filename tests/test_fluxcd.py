@@ -2,7 +2,7 @@ import unittest
 
 from annota import fluxcd
 from annota.util import CIDict
-from tests.helpers import clone, ordered, run_powershell, sandbox_git, tempdir
+from tests.helpers import clone, ordered, powershell, sandbox_git, tempdir
 
 OVERLAYS = {"dev": ["dev"], "preprod": ["pre", "preprod"], "release": ["prod"], "qa": "test"}
 
@@ -72,8 +72,7 @@ class StagesTest(unittest.TestCase):
     def test_same_as_powershell(self):
         for module in ("api-x", "api-xx", "API-X"):
             py = fluxcd.stages(self.cfg, module, self.tmp / "py")
-            ps = run_powershell(f"Get-FluxStages $cfg '{module}'", self.cfg, self.tmp / "ps")
-            self.assertEqual(ordered(py), ps, module)
+            self.assertEqual(ordered(py), powershell("flux_stages")[module], module)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Guided setup and uninstall, with the answers on stdin, as tests/Run-Tests.ps1 does.
+"""Guided setup and uninstall, with the answers on stdin, ported from the tests of the PowerShell version.
 
 Safety net: in the sandbox annota/tasks.py is replaced, so no real scheduled task can be registered.
 The real tasks point to another folder and must survive the uninstall.

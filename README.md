@@ -1,6 +1,6 @@
 # NotionNiceNoter
 
-Automatic conceptual work diary for developers. PowerShell scripts watch your Git repositories and IntelliJ projects; a headless Claude Code agent then writes to Notion what changed, how each flow works and where it is deployed.
+Automatic conceptual work diary for developers. Python scripts watch your Git repositories and IntelliJ projects; a headless Claude Code agent then writes to Notion what changed, how each flow works and where it is deployed.
 
 The notes explain behaviour and reasons. They are not changelogs.
 
@@ -8,7 +8,7 @@ The notes explain behaviour and reasons. They are not changelogs.
 
 ```
 Task Scheduler (Mon-Fri, hourly 9-18) ─┐
-                                       ├─> Invoke-Annota.ps1 ─> claude -p /annota ─> Notion
+                                       ├─> annota_run.py ─> claude -p /annota ─> Notion
 IntelliJ project closed or replaced ───┘
 ```
 
@@ -32,8 +32,8 @@ Flow names come from the code: `@LogFlow(flowId)` (AKS) and `@FunctionName` (Azu
 
 ## Requirements
 
-- Windows, Windows PowerShell 5.1, Git
-- Python 3.9 or later, only for setup, uninstall and the tests
+- Windows, Git
+- Python 3.9 or later (standard library only)
 - Claude Code in `~\.local\bin\claude.exe`, logged in, with the Notion connector
 - IntelliJ IDEA for the close trigger
 
@@ -46,6 +46,8 @@ python install.py
 ```
 
 The guided setup checks the requirements, writes `config.json`, installs the skill and registers the scheduled tasks. No admin rights needed. Start in preview mode, and run it again whenever you want to change something.
+
+To update: `git pull`, then `python install.py` again: it recreates the scheduled tasks and replaces the PowerShell watcher of older versions.
 
 | `config.json` key | Meaning |
 |---|---|
@@ -66,13 +68,13 @@ The guided setup checks the requirements, writes `config.json`, installs the ski
 
 ```powershell
 # Preview one repository: writes to out\, does not call Claude
-.\Invoke-Annota.ps1 -RepoPath <repo> -DryRun
+python annota_run.py <repo> --dry-run
 
 # Link Jira tickets to a flow
-.\Set-Ticket.ps1 -Module <api-*> -Flow <flow> -Ticket ABC-123,ABC-124
+python set_ticket.py --module <api-*> --flow <flow> --ticket ABC-123,ABC-124
 
 # Run the tests (throwaway repositories, no Claude calls)
-.\tests\Run-Tests.ps1
+python -m unittest
 
 # Remove the scheduled tasks; asks before removing the skill and the local data
 python uninstall.py
