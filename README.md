@@ -28,7 +28,7 @@ Notion structure: parent page > one page per module > one page per flow.
 | `main`, `master`, untouched branches | Nothing |
 | Shared library | Only your commits |
 
-Flow names come from the code: `@LogFlow(flowId)` (AKS) and `@FunctionName` (Azure Functions). Image versions and addresses come from the overlays of a FluxCD repository, which is only read. Changes to tickets, status or overlays update existing pages even without commits.
+Flow names come from the code: `@LogFlow(flowId)` (AKS) and `@FunctionName` (Azure Functions). Azure functions with the same number in the name (for example `ERP_5739_..._Scheduler`, `..._Manually`, `..._ServiceBus`) are one flow, named after the scheduler, JMS, HTTP or Service Bus function, in this order, without the trigger suffix. Image versions and addresses come from the overlays of a FluxCD repository, which is only read. Changes to tickets, status or overlays update existing pages even without commits.
 
 ## Requirements
 

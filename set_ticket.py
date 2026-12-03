@@ -8,7 +8,8 @@ import argparse
 import re
 import sys
 
-from annota import config
+from annota import config, gitio
+from annota.flows import FlowScan
 from annota.payload import to_json
 from annota.runner import Mutex
 from annota.flows import unique
@@ -27,11 +28,25 @@ def keys_of(text):
     return unique(keys)
 
 
+def azure_flow(cfg, module, name):
+    """The flow of an Azure function of the module (functions with the same number are one flow), or None."""
+    repo = next((p for p in config.module_repos(cfg) if p.name.lower() == module.lower()), None)
+    if repo is None:
+        return None
+    scan = FlowScan(gitio.Repo(repo, cfg))
+    scan.find(["HEAD"], worktree=True, names_only=True)
+    flows = scan.aliases.get(name)
+    if flows and len(flows) > 1:
+        raise ValueError(f"'{name}' belongs to several flows: {', '.join(flows)}. Give one of them")
+    return flows[0] if flows else None
+
+
 def set_ticket(module, flow, ticket, base=BASE):
     cfg = config.load(base)
     if not like(module, cfg.get("modulePattern") or ""):
         raise ValueError(f"'{module}' is not a module ({cfg.get('modulePattern')})")
-    flow = re.sub(r"_(Manually|Scheduler)$", "", dotnet_strip(flow))
+    flow = dotnet_strip(flow)
+    flow = azure_flow(cfg, module, flow) or re.sub(r"_(Manually|Scheduler)$", "", flow)
     if not flow:
         raise ValueError("empty flow name")
     keys = keys_of(ticket)

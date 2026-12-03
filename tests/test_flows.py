@@ -147,5 +147,75 @@ class GraphTest(unittest.TestCase):
         self.assertEqual([FlowScan.yaml_key(lines, i) for i in range(-1, 6)], ["", "a", "a.b", "a.b.c", "a.d", "e", "e.f"])
 
 
+
+def azure_function(name, trigger):
+    return f"""
+    @FunctionName("{name}")
+    public void run(@{trigger}(name = "x") String x, final ExecutionContext context) {{ }}
+"""
+
+
+class AzureGroupsTest(unittest.TestCase):
+    """Azure Functions with the same number are one flow, named after the function with the strongest trigger."""
+
+    def setUp(self):
+        tmp = tempdir(self)
+        sandbox_git(tmp)
+        self.repo_dir = tmp / "api-az"
+        self.repo_dir.mkdir()
+        git(self.repo_dir, "init", "-q")
+
+    def scan(self, functions):
+        java = self.repo_dir / "src" / "main" / "java" / "Functions.java"
+        java.parent.mkdir(parents=True, exist_ok=True)
+        java.write_text("class Functions {" + "".join(azure_function(n, t) for n, t in functions) + "}\n", encoding="ascii")
+        git(self.repo_dir, "add", "-A")
+        git(self.repo_dir, "commit", "-q", "-m", "functions")
+        s = FlowScan(gitio.Repo(self.repo_dir, CFG))
+        flows = {f.name: f for f in s.find(["HEAD"])}
+        return s, flows
+
+    def test_same_number_is_one_flow(self):
+        s, flows = self.scan([("ERP_5739_RET_Invoices_Manually", "HttpTrigger"),
+                              ("ERP_5739_RET_Invoices_ServiceBus", "ServiceBusTopicTrigger"),
+                              ("ERP_5739_RET_Invoices_Scheduler", "TimerTrigger"),
+                              ("ERP_1042_RET_InventoryMovements", "HttpTrigger")])
+        self.assertEqual(sorted(flows), ["ERP_1042_RET_InventoryMovements", "ERP_5739_RET_Invoices"])
+        self.assertEqual(s.platforms["ERP_5739_RET_Invoices"], "Azure Functions")
+        self.assertEqual(s.flow_names(["src/main/java/Functions.java"], "feature/x"),
+                         ["ERP_5739_RET_Invoices", "ERP_1042_RET_InventoryMovements"])
+
+    def test_trigger_priority_and_suffixes(self):
+        # Scheduler, then JMS (a timer named JMS), then HTTP, then Service Bus; the number may be anywhere.
+        cases = [([("Inv_77_Http", "HttpTrigger"), ("Inv_77_Jms", "TimerTrigger"), ("Inv_77_Sb", "ServiceBusQueueTrigger")], "Inv_77"),
+                 ([("Http_88_A_Http", "HttpTrigger"), ("Sb_88_B_ServiceBus", "ServiceBusTopicTrigger")], "Http_88_A"),
+                 ([("X_99_B_SB", "ServiceBusTopicTrigger"), ("X_99_A_SB", "ServiceBusTopicTrigger")], "X_99_A"),
+                 ([("Pay_12_Sched_Scheduler", "TimerTrigger"), ("Pay_12_Jobs_JMS", "TimerTrigger")], "Pay_12_Sched")]
+        for functions, expected in cases:
+            with self.subTest(expected=expected):
+                _, flows = self.scan(functions)
+                self.assertEqual(list(flows), [expected])
+
+    def test_numbers_attached_to_letters_do_not_count(self):
+        _, flows = self.scan([("S4_5739_A_Scheduler", "TimerTrigger"), ("S4_5739_B_Http", "HttpTrigger"),
+                              ("S4_100_C", "HttpTrigger"), ("Inv_7_Box_01_Scheduler", "TimerTrigger"),
+                              ("Inv_7_Box_02_Scheduler", "TimerTrigger")])
+        self.assertEqual(sorted(flows), ["Inv_7_Box_01", "S4_100_C", "S4_5739_A"])
+
+    def test_function_of_two_flows(self):
+        s, flows = self.scan([("ERP_431_5851_FIN_Wbs_JMS", "TimerTrigger"), ("ERP_431_FIN_Wbs_Sb_To_Tesi", "ServiceBusTopicTrigger"),
+                              ("ERP_5851_FIN_Wbs_Sb_To_Ivalua", "ServiceBusTopicTrigger")])
+        self.assertEqual(sorted(flows), ["ERP_431_FIN_Wbs", "ERP_5851_FIN_Wbs"])
+        self.assertEqual(s.aliases["ERP_431_5851_FIN_Wbs_JMS"], ["ERP_431_FIN_Wbs", "ERP_5851_FIN_Wbs"])
+
+    def test_same_names_on_a_stage_with_some_functions(self):
+        s, _ = self.scan([("ERP_5739_RET_Invoices_Manually", "HttpTrigger"), ("ERP_5739_RET_Invoices_Scheduler", "TimerTrigger")])
+        git(self.repo_dir, "branch", "release", "HEAD")
+        java = self.repo_dir / "src" / "main" / "java" / "Functions.java"
+        java.write_text("class Functions {" + azure_function("ERP_5739_RET_Invoices_Manually", "HttpTrigger") + "}\n", encoding="ascii")
+        git(self.repo_dir, "commit", "-q", "-am", "only manual")
+        self.assertEqual([f.name for f in s.find(["HEAD"], names_only=True)], ["ERP_5739_RET_Invoices"])
+
+
 if __name__ == "__main__":
     unittest.main()

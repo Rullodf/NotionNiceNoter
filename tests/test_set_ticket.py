@@ -5,7 +5,10 @@ import subprocess
 import sys
 import unittest
 
-from tests.helpers import REPO, powershell, tempdir
+import set_ticket
+
+from tests.helpers import REPO, git, powershell, sandbox_git, tempdir
+from tests.test_flows import azure_function
 
 STEPS = [("api-x", "F1_Manually", "https://jira.example.com/browse/abc-80?x=1"),
          ("api-x", "F2_Scheduler", "ABC-1, xyz-2 ABC-1"),
@@ -36,6 +39,26 @@ class SetTicketTest(unittest.TestCase):
             accepted.append(b.returncode == 0)
         self.assertEqual(accepted, expected["accepted"])
         self.assertEqual((py / "tickets.json").read_bytes(), expected["tickets"].encode("utf-8"))
+
+
+    def test_azure_function_goes_to_its_flow(self):
+        tmp = tempdir(self)
+        sandbox_git(tmp)
+        repo = tmp / "root" / "api-az"
+        java = repo / "src" / "main" / "java" / "Functions.java"
+        java.parent.mkdir(parents=True)
+        git(repo, "init", "-q")
+        java.write_text("class Functions {" + azure_function("ERP_5_Inv_Scheduler", "TimerTrigger") + azure_function("ERP_5_Inv_Manually", "HttpTrigger")
+                        + azure_function("ERP_5_6_Inv_JMS", "TimerTrigger") + "}\n", encoding="ascii")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "functions")
+        base = tmp / "base"
+        base.mkdir()
+        (base / "config.json").write_text(json.dumps({"root": str(tmp / "root"), "modulePattern": "api-*"}), encoding="ascii")
+        self.assertEqual(set_ticket.set_ticket("api-az", "ERP_5_Inv_Manually", "ABC-1", base), "api-az / ERP_5_Inv: ABC-1")
+        with self.assertRaisesRegex(ValueError, "several flows: ERP_5_Inv, ERP_6_Inv"):
+            set_ticket.set_ticket("api-az", "ERP_5_6_Inv_JMS", "ABC-2", base)
+        self.assertEqual(set_ticket.set_ticket("api-az", "ERP_6_Inv", "ABC-3", base), "api-az / ERP_6_Inv: ABC-3")
 
 
 if __name__ == "__main__":

@@ -63,7 +63,7 @@ class InstallTest(unittest.TestCase):
         self.assertIsInstance(k["fluxOverlays"]["dev"], list)
         self.assertEqual(len(k["sharedBranches"]["dev"]), 2)
         self.assertTrue((base / "flows.json").exists())
-        self.assertIn("This folder does not exist", self.out)
+        self.assertIn("Questa cartella non esiste", self.out)
 
         self.skill.write_text("mine\n", encoding="ascii")
         k["maxDiffChars"] = 5

@@ -8,22 +8,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from annota import tasks
+from annota import tasks, ui
+from annota.ui import ask_yes_no
 
 BASE = Path(__file__).resolve().parent
 TASKS = ("Annota-Hourly", "Annota-Watcher")
 DATA = ("config.json", "config.json.bak", "flows.json", "tickets.json", "state", "state-backup", "logs", "out", "run")
-
-
-def ask_yes_no(label, default):
-    while True:
-        answer = input(f"{label} ({'Y/n' if default else 'y/N'}): ").strip().lower()
-        if not answer:
-            return default
-        if answer in ("y", "yes", "s", "si"):
-            return True
-        if answer in ("n", "no"):
-            return False
 
 
 def run(*args):
@@ -35,18 +25,21 @@ def remove_tasks():
     for name in TASKS:
         xml = run("schtasks.exe", "/Query", "/TN", name, "/XML")
         if xml.returncode:
-            print(f"  {name}: not installed")
+            ui.info(f"{name}: non installata")
         elif str(BASE).lower() not in xml.stdout.lower():
-            print(f"  {name}: belongs to another folder, left alone")
+            ui.info(f"{name}: appartiene a un'altra cartella, la lascio")
         else:
             run("schtasks.exe", "/End", "/TN", name)
             done = run("schtasks.exe", "/Delete", "/TN", name, "/F")
-            print(f"  {name}: {'removed' if done.returncode == 0 else 'NOT removed: ' + done.stderr.strip()}")
+            if done.returncode == 0:
+                ui.ok(f"{name}: rimossa")
+            else:
+                ui.warn(f"{name}: NON rimossa: {done.stderr.strip()}")
 
 
 def stop_watcher():
     stopped = tasks.stop_watcher(BASE)
-    print(f"  watcher: {'stopped' if stopped else 'not running'}")
+    ui.ok("watcher fermato") if stopped else ui.info("watcher: non era attivo")
 
 
 def remove_skill():
@@ -56,41 +49,40 @@ def remove_skill():
         name = json.loads(config.read_text(encoding="utf-8-sig")).get("skill") or name
     folder = Path.home() / ".claude" / "skills" / name
     if not folder.exists():
-        print("  skill: not installed")
-    elif ask_yes_no(f"Remove the installed skill ({folder})?", False):
+        ui.info("skill: non installata")
+    elif ask_yes_no(f"Tolgo la skill installata ({folder})?", False):
         shutil.rmtree(folder)
-        print("  skill: removed")
+        ui.ok("skill rimossa")
 
 
 def remove_data():
     present = [BASE / n for n in DATA if (BASE / n).exists()]
     if not present:
         return
-    print("  Local data: configuration, linked tickets, state, logs and previews.")
-    if ask_yes_no("Delete it? It cannot be recovered", False):
+    ui.info("Dati locali: configurazione, ticket collegati, stato, log e anteprime.")
+    if ask_yes_no("Li cancello? Non si possono recuperare", False):
         for path in present:
             shutil.rmtree(path) if path.is_dir() else path.unlink()
-        print("  local data: deleted")
+        ui.ok("dati locali cancellati")
 
 
 def main():
+    ui.setup()
     if sys.platform != "win32":
-        sys.exit("Windows is required")
-    if not sys.stdin.isatty():
-        # Piped answers may start with a BOM, which would spoil the first one.
-        sys.stdin.reconfigure(encoding="utf-8-sig")
-    print("Notion pages and the scripts in this folder are kept.")
-    if not ask_yes_no("Stop the annotations and remove the scheduled tasks?", True):
-        sys.exit("Nothing changed.")
+        sys.exit("Serve Windows.")
+    ui.banner("annota · disinstallazione")
+    ui.info("Le pagine Notion e gli script di questa cartella restano.")
+    if not ask_yes_no("Fermo le annotazioni e tolgo le attività pianificate?", True):
+        sys.exit("Nessuna modifica.")
     remove_tasks()
     stop_watcher()
     remove_skill()
     remove_data()
-    print("Done.")
+    ui.done("")
 
 
 if __name__ == "__main__":
     try:
         main()
     except (EOFError, KeyboardInterrupt):
-        sys.exit("\nInterrupted.")
+        sys.exit("\nInterrotto.")
