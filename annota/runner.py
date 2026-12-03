@@ -252,7 +252,8 @@ class _Run:
                     # Only the addresses this flow's code reads, with the same filter as the FluxCD values.
                     az = CIDict()
                     for s, e in self.azure_stages(repo).items():
-                        az[s] = CIDict(present=e["present"], exposedBase=e["exposedBase"],
+                        # The function app exists on that stage, but this flow may not have reached it yet.
+                        az[s] = CIDict(present=e["present"] and contains_ci(in_stage.get(s) or [], flow.name), exposedBase=e["exposedBase"],
                                        values=CIDict((k, v) for k, v in e["values"].items()
                                                      if fluxcd.is_safe_value(k, v) and contains_ci(scan.key_flows(k), flow.name)))
                     page["azure"] = az
