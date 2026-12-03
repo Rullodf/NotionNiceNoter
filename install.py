@@ -95,7 +95,8 @@ def configure():
     cfg["libPath"] = ask("Repository della libreria condivisa (facoltativo)", cfg["libPath"], optional_repo, "Non è un repository git")
 
     print()
-    ui.info("Su Notion crea una pagina vuota: il diario viene scritto lì dentro.")
+    ui.info("La pagina Notion in cui scrivere il diario: una pagina vuota, oppure quella che usi già")
+    ui.info("(le pagine che contiene vengono aggiornate, non duplicate).")
     cfg["notionParentPage"] = page_id(ask("Link o ID della pagina Notion", cfg["notionParentPage"],
                                           page_id, "In questo testo non trovo l'ID di una pagina"))
 
