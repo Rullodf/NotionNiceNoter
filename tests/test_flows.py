@@ -217,5 +217,58 @@ class AzureGroupsTest(unittest.TestCase):
         self.assertEqual([f.name for f in s.find(["HEAD"], names_only=True)], ["ERP_5739_RET_Invoices"])
 
 
+
+class SharedFilesTest(unittest.TestCase):
+    """Subclasses of a common base and files shared on another branch (api-report, 2026-12-03)."""
+
+    def setUp(self):
+        tmp = tempdir(self)
+        sandbox_git(tmp)
+        self.repo_dir = tmp / "api-az"
+        self.repo_dir.mkdir()
+        git(self.repo_dir, "init", "-q")
+
+    def write(self, files):
+        for name, body in files.items():
+            f = self.repo_dir / "src" / "main" / "java" / f"{name}.java"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(body, encoding="ascii")
+        git(self.repo_dir, "add", "-A")
+        git(self.repo_dir, "commit", "-q", "-m", "code")
+
+    @staticmethod
+    def flow(n, uses=""):
+        return {f"F{n}Function": f'class F{n}Function {{ F{n} f; @FunctionName("ERP_{n}_F{n}") public void run(@TimerTrigger(name = "t") String t) {{ }} }}',
+                f"F{n}": f"class F{n} extends Base {{ {uses} }}"}
+
+    def scan(self, refs):
+        s = FlowScan(gitio.Repo(self.repo_dir, CFG))
+        s.find(refs)
+        return s
+
+    def test_base_class_does_not_join_its_subclasses(self):
+        files = {"Base": "abstract class Base { }"}
+        for n in range(1, 5):
+            files.update(self.flow(n))
+        self.write(files)
+        s = self.scan(["HEAD"])
+        self.assertEqual(s.flow_names(["src/main/java/F1.java"], ""), ["ERP_1_F1"])
+        self.assertEqual(s.flow_names(["src/main/java/Base.java"], ""), ["Da classificare"])
+
+    def test_shared_on_one_branch_is_shared(self):
+        files = {"Base": "abstract class Base { }", "Util": "class Util { }"}
+        for n in range(1, 4):
+            files.update(self.flow(n, "Util u;"))
+        self.write(files)
+        git(self.repo_dir, "branch", "release")
+        files = {}
+        for n in range(4, 6):
+            files.update(self.flow(n, "Util u;"))
+        self.write(files)
+        s = self.scan(["HEAD", "release"])
+        self.assertEqual(s.flow_names(["src/main/java/Util.java"], ""), ["Da classificare"])
+        self.assertEqual(s.flow_names(["src/main/java/F5.java"], ""), ["ERP_5_F5"])
+
+
 if __name__ == "__main__":
     unittest.main()

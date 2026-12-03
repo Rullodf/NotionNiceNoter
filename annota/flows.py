@@ -64,6 +64,7 @@ class FlowScan:
         self.aliases = CIDict()  # Azure function name -> its flows (see _group_functions)
         self._functions = []
         self._triggers = CIDict()
+        self._hubs = set()  # files shared by too many flows on any ref scanned
         self._sources = CIDict()
         self._keys = CIDict()
         self._branch_flows = CIDict()
@@ -243,13 +244,17 @@ class FlowScan:
                     if q.lower() != f.lower() and q not in linked:
                         linked.append(q)
             edges[f] = linked
-            for m in re.finditer(r"\b(?:implements|extends)\s+([\w\s,.<>?]+?)\s*\{", t):
+            # Only "implements": from a base class, its other subclasses are not part of the flow.
+            for m in re.finditer(r"\bimplements\s+([\w\s,.<>?]+?)\s*\{", t):
                 for n in _CLASS_NAME.finditer(m.group(1)):
                     impl.setdefault(n.group(0), []).append(f)
         root_files = {f for files in roots.values() for f in files}
+        # A hub is still counted where it is reached, but not crossed. Hubs are found again at each pass:
+        # a subclass looks shared at first, because every flow reaches it through the common base class,
+        # and stops being a hub once that base is no longer crossed.
         hubs = set()
         res = CIDict()
-        for _ in range(2):
+        for _ in range(5):
             res, count = CIDict(), CIDict()
             for name in roots:
                 seen = {}
@@ -262,17 +267,19 @@ class FlowScan:
                     f = queue.popleft()
                     for q in edges.get(f, []) + impl.get(_stem(f), []):
                         # Another flow's entry point is not part of this flow.
-                        if q and q not in hubs and q not in root_files and q not in seen:
+                        if q and q not in root_files and q not in seen:
                             seen[q] = True
-                            queue.append(q)
-                res[name] = list(seen)
+                            if q not in hubs:
+                                queue.append(q)
+                res[name] = [f for f in seen if f not in hubs]
                 for f in seen:
                     count[f] = count.get(f, 0) + 1
-            for f in count:
-                if count[f] > self.max_flows and f not in root_files:
-                    hubs.add(f)
-            if not hubs:
+            found = {f for f in count if count[f] > self.max_flows and f not in root_files}
+            if found == hubs:
                 break
+            hubs = found
+            res = CIDict((n, [f for f in res[n] if f not in hubs]) for n in res)
+        self._hubs |= hubs
         return res
 
     def _group_functions(self, names):
@@ -370,6 +377,9 @@ class FlowScan:
                         found[n].append("/" + f)
                 # Normalized like key_flows, to find the configuration keys the flow reads.
                 texts[n] = re.sub(r"[-_]", "", "\n".join(sources[x] for x in graph[n]).lower())
+        # Shared on one ref (usually the newest code) means shared: an older ref with fewer flows must not assign it.
+        for n in found:
+            found[n] = [p for p in found[n] if p[1:] not in self._hubs]
         module_flows = (self.flow_map.get(self.repo.module) or {}).get("flows") or []
         res = []
         for n in found:
